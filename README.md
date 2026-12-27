@@ -1,0 +1,106 @@
+# Order Service · Go 电商订单服务
+
+从一次“买两本书”开始，跟踪 HTTP 请求怎样变成一行订单，再看看网络重试、并发抢购、取消失败分别会发生什么。适合在 GoLand 中打开本目录，单步阅读或修改。
+
+实现使用 Go 1.26+、Gin、pgx 和 PostgreSQL 16。分层和状态迁移参考 [evrone/go-clean-template](https://github.com/evrone/go-clean-template/tree/81cdf971b2df385b15106b5237c68359bae1f481)，保留了上游 [MIT 许可](LICENSE)。这里使用 [Gin](https://github.com/gin-gonic/gin) 提供 REST 接口，独立实现订单业务。本地学习环境另有一份原版仓库，放在 `../_reference/go-clean-template`，运行时无需依赖它。
+
+## 第一次跑
+
+准备 Go 1.26 或更高版本、Make、OpenSSL 和带 Compose v2 的 Docker。先启动 Docker 引擎。如果这台 Mac 使用 Colima，可以执行 `colima start`。
+
+**终端一**进入本目录，启动服务。
+
+```bash
+cd order-service
+make dev
+```
+
+看到“订单服务启动”后保持窗口打开。首次启动会生成本地 `.env`、启动独立的 PostgreSQL、建表并插入八种商品。再次启动会保留已有订单和库存。API 默认监听 `127.0.0.1:18080`，数据库只绑定本机 `15439` 端口。
+
+**终端二**执行客户端演示。
+
+```bash
+cd order-service
+make demo
+```
+
+| 依次看到的响应 | 应该观察什么 |
+| --- | --- |
+| GET 商品列表，200 | 在初始库中，GO-BOOK 的 stock 为 10 |
+| 第一次 POST 下单，201 | 买 2 本，单价 5900 分，合计 11800 分 |
+| 重试 POST，200 | id 和上一次相同，只存在一张订单 |
+| GET 商品列表，200 | 库存为 8，重试没有再扣 2 本 |
+| POST 取消，200 | status 变成 cancelled |
+| 再次 GET 商品列表，200 | 库存恢复到 10 |
+
+每次演示使用新的幂等键，并留下一条已取消的订单。订单号由数据库生成，允许跳号。若你已手动下单，按演示前的库存计算变化。
+
+在终端一按 Ctrl+C 停止 API，随后执行 `make compose-down` 停止数据库并保留数据卷。下次执行 `make dev` 继续。
+
+## 自己发一次请求
+
+请求是客户端发给服务器的指令，响应是服务器返回的状态码和数据，数据库负责保存服务重启后仍需保留的记录。下列命令在终端二执行。令牌由脚本在本机随机生成，不要分享 .env。
+
+```bash
+source .env
+base="http://$HTTP_ADDR/v1"
+key=$(openssl rand -hex 12)
+curl -i "$base/orders" \
+  -H "Authorization: Bearer $ALICE_TOKEN" \
+  -H "Idempotency-Key: $key" \
+  -H 'Content-Type: application/json' \
+  -d '{"sku":"GO-BOOK","quantity":2}'
+```
+
+只重复上面的 curl 命令，观察 201 变成 200。保留同一个 key，把 quantity 改为 3，预期返回 409 和 key_conflict。要再次购买，重新生成 key。将响应里的订单号赋给 id，执行下面的查询和取消。
+
+```bash
+id=1  # 换成刚才响应的 id
+curl -i -H "Authorization: Bearer $BOB_TOKEN" "$base/orders/$id"
+curl -i -H "Authorization: Bearer $ALICE_TOKEN" "$base/orders/$id"
+curl -i -X POST -H "Authorization: Bearer $ALICE_TOKEN" "$base/orders/$id/cancel"
+```
+
+Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社招练习](docs/guide.md) 查看断点、SQL 和并发测试。
+
+## 接口约定
+
+/v1 下的接口都需要 Authorization 请求头，值为 Bearer 加空格和令牌。请求体使用 application/json，最大 4096 字节。错误响应包含 code、message、request_id。按响应头 X-Request-ID 可在终端一找到对应的结构化日志。
+
+| 方法与路径 | 规则 |
+| --- | --- |
+| GET /livez | 进程存活 |
+| GET /readyz | 数据库及表可读返回 200，暂不可用返回 503 |
+| GET /v1/products | 商品列表，金额单位为分 |
+| POST /v1/orders | 请求体只含 sku 和 quantity，数量 1 至 100。必须有 Idempotency-Key |
+| GET /v1/orders?limit=10&before=0 | 本人订单按 id 倒序，limit 为 1 至 50。用返回的 next_before 作为下一页 before，字段缺失即结束 |
+| GET /v1/orders/:id | 只允许查看本人订单 |
+| POST /v1/orders/:id/confirm | 确认预订，进入 confirmed，无需请求体 |
+| POST /v1/orders/:id/cancel | 取消预订，进入 cancelled，回补库存，无需请求体 |
+
+幂等键是客户端给一次购买意图取的唯一编号，接受 1 至 64 位字母、数字、点、下划线或短横线。不同用户的键相互独立。网络超时后复用原键和原请求体，服务返回同一订单的当前状态。已提交的订单会一直占用这个键。库存不足会回滚，后续重试仍可能成功。
+
+## 验证与维护
+
+| 命令 | 用途 |
+| --- | --- |
+| make format | 格式化 Go 源码 |
+| make check | go vet、单元测试与竞态检测、编译、格式检查。未设置 TEST_DATABASE_URL 时跳过数据库用例 |
+| make integration | 启动本机独立数据库并执行真实 PostgreSQL 集成测试，生成 coverage.out |
+| make stress | 将三组并发一致性测试各重复 10 轮 |
+| make migrate-up | 对本项目的本地数据库应用迁移，不插入样例商品 |
+| make build | 编译为 bin/order-service |
+
+集成测试每次新建随机 schema，结束自动清理。测试通过 Gin 的 HTTP 入口访问真实数据库。`make demo` 会额外验证本地 TCP 监听和客户端。CI 配置见 [.github/workflows/ci.yml](.github/workflows/ci.yml)。
+
+## 排错
+
+- **无法连接 Docker**。先运行 `docker info`，确认 Docker 引擎已启动。仅执行 `make check` 无需数据库。
+- **端口已占用**。修改 .env 中的 HTTP_ADDR 或 DB_PORT，重新执行 `make dev`。已有服务正在运行时，直接在另一个终端执行 `make demo`。
+- **连库失败**。检查 `docker compose ps` 和 `docker compose logs --tail=30 db`。已有数据卷保留首次初始化的密码，需使用原 .env，避免覆盖。
+- **401**。重新在当前终端执行 `source .env`，检查令牌和空格。GoLand 直接运行 main 不会自动读取 .env，初次学习建议用内置 Terminal 执行 make dev。
+- **409 out_of_stock**。查询自己的 pending 订单并取消不需要的预订。重启不会补货。
+
+## 适用范围
+
+目前是单商品订单、两个本地演示身份、单库事务。confirm 表示业务确认，不调用支付平台。待确认订单会一直占用库存。公网部署前应接入正式身份服务、令牌轮换、访问限流、TLS、超时释放、监控告警和备份恢复。吞吐量和延迟需在目标环境单独压测。

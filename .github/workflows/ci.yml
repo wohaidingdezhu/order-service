@@ -1,0 +1,25 @@
+name: order-service
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify modules
+        run: |
+          make deps
+          git diff --exit-code -- go.mod go.sum
+      - name: Format, vet, race and build
+        run: make check
+      - name: PostgreSQL integration
+        run: make integration
+      - name: Stop test database
+        if: always() && hashFiles('.env') != ''
+        run: make compose-down

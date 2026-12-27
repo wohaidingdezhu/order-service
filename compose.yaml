@@ -1,0 +1,19 @@
+name: go-orders-lab
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_DB: orders
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make init first}
+    ports:
+      - "127.0.0.1:${DB_PORT:-15439}:5432"
+    volumes:
+      - orders_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  orders_data:

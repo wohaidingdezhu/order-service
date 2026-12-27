@@ -1,0 +1,96 @@
+// Package app 把 HTTP、业务和数据库三层组装在一起，也负责按顺序关停它们。
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	v1 "order-service/internal/controller/restapi/v1"
+	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/order"
+	"order-service/migrations"
+)
+
+func Run(ctx context.Context, args []string) error {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return errors.New("缺少 DATABASE_URL，请先执行 make dev")
+	}
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return errors.New("DATABASE_URL 格式错误")
+	}
+	cfg.MaxConns = 12
+	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return errors.New("无法初始化数据库连接池")
+	}
+	defer db.Close()
+	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err = db.Ping(startup); err != nil {
+		return errors.New("连接数据库失败，请检查 DATABASE_URL 和数据库状态")
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "migrate", "demo":
+			return migrations.Apply(startup, db, args[0] == "demo")
+		default:
+			return errors.New("可用子命令为 migrate 或 demo")
+		}
+	}
+	// 就绪检查还要确认业务表可读，防止空数据库被误判为可用。
+	ready := func(ctx context.Context) error {
+		_, err := db.Exec(ctx, "SELECT o.id, p.stock FROM orders o, products p LIMIT 0")
+		return err
+	}
+	if err = ready(startup); err != nil {
+		return errors.New("订单表未就绪，请执行 make migrate-up")
+	}
+	a, b := os.Getenv("ALICE_TOKEN"), os.Getenv("BOB_TOKEN")
+	if len(a) < 32 || len(b) < 32 || a == b {
+		return errors.New("需要两个不同的演示令牌，每个至少 32 字节")
+	}
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:18080"
+	}
+	gin.SetMode(gin.ReleaseMode)
+	service := order.New(persistent.New(db))
+	router := v1.New(service, ready, map[string]string{"alice": a, "bob": b})
+	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
+		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	return serve(ctx, srv)
+}
+
+func serve(ctx context.Context, srv *http.Server) error {
+	listener, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(listener) }()
+	slog.Info("订单服务启动", "addr", listener.Addr().String())
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		// 停止接收新请求，等待正在下单的事务结束，再由 Run 关闭数据库连接池。
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdown); err != nil {
+			_ = srv.Close()
+			return err
+		}
+		return nil
+	}
+}

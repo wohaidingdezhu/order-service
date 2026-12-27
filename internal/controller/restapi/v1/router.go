@@ -1,0 +1,103 @@
+// Package v1 只处理 HTTP 协议。业务层无需导入 Gin，也不返回 HTTP 状态码。
+package v1
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"order-service/internal/entity"
+	"order-service/internal/usecase/order"
+)
+
+type handler struct{ service *order.Service }
+
+// New 接受由启动层验证过的两枚演示令牌。请求体不能指定或更改用户身份。
+func New(service *order.Service, ping func(context.Context) error, tokens map[string]string) http.Handler {
+	router := gin.New()
+	router.Use(observe, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+		slog.Error("panic recovered", "request_id", c.GetString("request_id"))
+		fail(c, 500, "internal_error", "服务异常")
+	}))
+	router.GET("/livez", func(c *gin.Context) { c.JSON(200, gin.H{"status": "alive"}) })
+	router.GET("/readyz", func(c *gin.Context) {
+		if ping(c.Request.Context()) != nil {
+			fail(c, 503, "not_ready", "数据库尚未就绪")
+			return
+		}
+		c.JSON(200, gin.H{"status": "ready"})
+	})
+	h := handler{service}
+	api := router.Group("/v1", authenticate(tokens))
+	api.GET("/products", h.products)
+	api.POST("/orders", h.place)
+	api.GET("/orders", h.list)
+	api.GET("/orders/:id", h.get)
+	api.POST("/orders/:id/confirm", h.change(entity.Confirmed))
+	api.POST("/orders/:id/cancel", h.change(entity.Cancelled))
+	router.NoRoute(func(c *gin.Context) { fail(c, 404, "route_not_found", "接口不存在") })
+	return router
+}
+
+func authenticate(tokens map[string]string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		header := c.GetHeader("Authorization")
+		for owner, token := range tokens {
+			if token != "" && subtle.ConstantTimeCompare([]byte(header), []byte("Bearer "+token)) == 1 {
+				c.Set("owner", owner)
+				return
+			}
+		}
+		c.Header("WWW-Authenticate", "Bearer")
+		fail(c, 401, "unauthorized", "请提供有效的访问令牌")
+	}
+}
+
+// observe 在请求进入时设置截止时间，让等待行锁的 SQL 也能随请求取消。
+func observe(c *gin.Context) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Second)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	id := rand.Text()
+	c.Set("request_id", id)
+	c.Header("X-Request-ID", id)
+	c.Header("Cache-Control", "no-store")
+	c.Next()
+	// 只记录路由模板。请求体、查询参数和 Authorization 均不进入访问日志。
+	slog.Info("http", "request_id", id, "method", c.Request.Method, "route", c.FullPath(),
+		"status", c.Writer.Status(), "elapsed_ms", time.Since(start).Milliseconds())
+}
+
+func fail(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": message, "request_id": c.GetString("request_id")})
+}
+
+// 用 errors.Is 识别被多层 fmt.Errorf 包装的业务错误，不把 SQL 细节返回给客户端。
+func respondError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, entity.ErrInvalid):
+		fail(c, 400, "invalid_input", "请检查订单号、商品编号、数量、分页参数或幂等键")
+	case errors.Is(err, entity.ErrProduct):
+		fail(c, 404, "product_not_found", "商品不存在")
+	case errors.Is(err, entity.ErrOrder):
+		fail(c, 404, "order_not_found", "订单不存在")
+	case errors.Is(err, entity.ErrStock):
+		fail(c, 409, "out_of_stock", "库存不足")
+	case errors.Is(err, entity.ErrKey):
+		fail(c, 409, "key_conflict", "相同幂等键只能用于同一笔下单请求")
+	case errors.Is(err, entity.ErrTransition):
+		fail(c, 409, "invalid_transition", "订单已确认或已取消，无法改变状态")
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(c.Request.Context().Err(), context.DeadlineExceeded):
+		fail(c, 504, "timeout", "处理超时，请使用原幂等键重试")
+	default:
+		slog.Error("request failed", "request_id", c.GetString("request_id"), "err", err)
+		fail(c, 500, "internal_error", "服务异常")
+	}
+}
