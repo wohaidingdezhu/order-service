@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DeliveryLab } from "./DeliveryLab";
 const steps = [
   [
     "变量定义",
@@ -46,7 +47,7 @@ const steps = [
     "PostgreSQL",
     "事务提交后，其他请求才能看到这张订单。库存流水记录数量变化，Outbox 记录待发送的事件。",
     "-- 查看已写入但未发送的事件\nSELECT event_id, status FROM order_outbox\nWHERE sent_at IS NULL ORDER BY event_id;",
-    "写入事件不代表消费者已收到。消息转发和消费幂等是后续练习。",
+    "写入事件后，本机仍需运行 make worker。看订单记录中的已消费标识来确认积分入账。",
     "repo/persistent/checkout/checkout.go",
   ],
 ];
@@ -125,10 +126,10 @@ function Trace({ step }: { step: number }) {
 }
 export function Learn({
   products,
-  orders,
+  pending,
 }: {
   products: { name: string; stock: number }[];
-  orders: { status: string }[];
+  pending: number;
 }) {
   const [step, go] = useState(0),
     [qty, set] = useState(2),
@@ -215,6 +216,7 @@ export function Learn({
           </button>
         </div>
       </article>
+      <DeliveryLab />
       <article className="lesson">
         <h2>Agent 实验 · 只读工具</h2>
         <p>
@@ -232,9 +234,7 @@ export function Learn({
               : info
                 ? '查询库存 → getStock("GO-MUG") → ' + info.stock + " 件"
                 : tool === "orders"
-                  ? '当前账号 → countOrders("pending") → ' +
-                    orders.filter((o) => o.status === "pending").length +
-                    " 笔"
+                  ? '当前账号 → countOrders("pending") → ' + pending + " 笔"
                   : "暂时无法读取库存"}
           </pre>
         )}

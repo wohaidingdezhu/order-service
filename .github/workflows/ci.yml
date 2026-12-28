@@ -20,6 +20,8 @@ jobs:
         run: make check
       - name: PostgreSQL integration
         run: make integration
+      - name: RabbitMQ delivery and redelivery
+        run: make mq-test
       - name: Stop test database
         if: always() && hashFiles('.env') != ''
         run: make compose-down

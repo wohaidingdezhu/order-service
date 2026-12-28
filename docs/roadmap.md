@@ -16,7 +16,7 @@
 | Gin 和接口 | 从 [鉴权与错误码](../internal/controller/restapi/v1/router.go) 走到 [多商品入口](../internal/controller/restapi/v2/router.go)，对照两个版本 | 给 OpenAPI 契约补错误样例，用测试覆盖未知字段、无令牌、跨用户操作 |
 | 数据库 | 运行 make integration 验证库存不足整单回滚、幂等、超时关闭和订单行锁 | 对比 PostgreSQL 和 MySQL 的 MVCC、隔离级别、死锁与索引策略。对百万行模拟数据记录执行计划、扫描行数、连接池排队时间。比较深页 OFFSET 与游标翻页 |
 | Redis | 先保留数据库的条件扣减，观察商品页和下单时的两个库存读数 | 用 Cache Aside 缓存商品资料，设计失效、空结果、热点合并和随机过期实验。停 Redis 后仍能购买。分布式锁另做练习 |
-| 消息 | 订单和库存变动会同步写入 [Outbox](../migrations/002_checkout.up.sql) | RabbitMQ 优先，练生产确认、消费 ACK、死信、重试与积压告警。让同一 event_id 重投两次，积分只能入账一次。之后对比 Kafka 的消费位点 |
+| 消息 | 运行 [make mq-test](delivery.md) 验证 RabbitMQ 生产确认、消费 ACK、重投去重和死信 | 练习积压告警、人工重放与 Kafka 消费位点 |
 | 权限 | 点击头像切换两套演示身份，对方订单不可见 | 用 RBAC 分开买家、商户、客服，再练 OAuth 2.0、会话撤销和 JWT 刷新。确保买家不能自行操作真实发货和退款 |
 
 ## 同步推进 · 文具店 AI 助手

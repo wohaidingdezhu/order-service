@@ -14,6 +14,8 @@ npm run dev
 
 打开 http://127.0.0.1:5177/ 。本地版的购物车保存在浏览器，订单经本机代理交给 Gin 和 PostgreSQL。代理只适用于本地教学，不能公开部署。前端修改后重启 npm run dev 重新构建。在 web 下执行 npm test 和 npm run build 可检查演示逻辑、TypeScript 与 Pages 构建。Go 测试见下文。
 
+**消息队列**　在第三个终端执行 `make worker`，刷新“我的订单”并展开订单记录，检查收货积分和退款扣回。[投递与重复消费实验](docs/delivery.md) 包含真实队列测试和故障排查。Pages 只模拟事件，未连接本地数据库和队列。
+
 ## 单商品入门练习
 
 从一次“买两本书”开始，跟踪 HTTP 请求怎样变成一行订单，再看看网络重试、并发抢购、取消失败分别会发生什么。适合在 GoLand 中打开本目录，单步阅读或修改。
@@ -103,7 +105,8 @@ Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社�
 | make format | 格式化 Go 源码 |
 | make check | go vet、单元测试与竞态检测、编译、格式检查。未设置 TEST_DATABASE_URL 时跳过数据库用例 |
 | make integration | 启动本机独立数据库并执行真实 PostgreSQL 集成测试，生成 coverage.out |
-| make stress | 将三组并发一致性测试各重复 10 轮 |
+| make stress | 将并发一致性测试各重复 10 轮 |
+| make mq-test | 真实 RabbitMQ 重投、消费去重和死信测试 |
 | make migrate-up | 对本项目的本地数据库应用迁移，不插入样例商品 |
 | make build | 编译为 bin/order-service |
 

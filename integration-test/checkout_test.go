@@ -15,7 +15,7 @@ const basket = `{"items":[{"sku":"GO-MUG","quantity":2},{"sku":"GO-BOOK","quanti
 
 func (l lab) checkout(user, path, key, body string) *httptest.ResponseRecorder {
 	method := "POST"
-	if key == "" && path == "" {
+	if key == "" && (path == "" || strings.HasPrefix(path, "?")) {
 		method = "GET"
 	}
 	r := httptest.NewRequest(method, "/v2/orders"+path, strings.NewReader(body))
@@ -142,4 +142,32 @@ func TestCheckoutValidationAndReplay(t *testing.T) {
 		t.Fatalf("重试必须返回原价格快照 %s", retry)
 	}
 	l.reconcile(t, 9, 3, 2, 1)
+}
+
+func TestCheckoutPagination(t *testing.T) {
+	l := setup(t)
+	for i := 0; i < 4; i++ {
+		expect(t, l.checkout("a", "", fmt.Sprint(i), `{"items":[{"sku":"GO-BOOK","quantity":1}]}`), 201)
+	}
+	expect(t, l.checkout("b", "", "other", basket), 201)
+	expect(t, l.checkout("a", "/2/pay", "", ""), 200)
+	get := func(q string) entity.CheckoutPage {
+		var page entity.CheckoutPage
+		if err := json.Unmarshal(expect(t, l.checkout("a", q, "", ""), 200), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	first := get("?limit=2")
+	last := get(fmt.Sprintf("?limit=2&before=%d", first.Next))
+	if first.Next != 3 || len(last.Items) != 2 || last.Next != 0 || last.Items[0].ID != 2 {
+		t.Fatalf("首尾游标错误 %+v %+v", first, last)
+	}
+	paid := get("?status=paid&limit=1")
+	if paid.Counts["pending"] != 3 || paid.Counts["paid"] != 1 || len(paid.Items) != 1 || paid.Items[0].ID != 2 || len(paid.Items[0].Events) != 2 {
+		t.Fatalf("状态计数或事件错误 %+v", paid)
+	}
+	for _, q := range []string{"?status=bad", "?limit=0", "?limit=51", "?before=-1"} {
+		expect(t, l.checkout("a", q, "", ""), 400)
+	}
 }

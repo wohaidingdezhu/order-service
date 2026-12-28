@@ -14,7 +14,18 @@ type Product = {
   price_cents: number;
 };
 type Line = { sku: string; quantity: number; unit_price_cents: number };
+type Delivery = {
+  event_id: number;
+  status: string;
+  created_at: string;
+  sent_at?: string;
+  received_at?: string;
+  attempts?: number;
+  points: number;
+  simulated?: boolean;
+};
 type Order = {
+  events?: Delivery[];
   id: number;
   items: Line[];
   total_cents: number;
@@ -66,6 +77,64 @@ function useSaved<T>(key: string, initial: T) {
   }, [key, v]);
   return [v, set] as const;
 }
+function Events({ events }: { events: Delivery[] }) {
+  if (!events.length) return null;
+  const points = events.reduce((n, e) => n + e.points, 0);
+  const simulated = events[0].simulated;
+  const state = (e: Delivery) =>
+    e.simulated
+      ? "模拟处理"
+      : e.received_at
+        ? "已消费"
+        : e.sent_at
+          ? "已投递，待消费"
+          : e.attempts
+            ? "待确认或重试"
+            : "等待投递";
+  return (
+    <details className="events">
+      <summary>
+        订单记录 · {events.length} 条{" "}
+        <span>
+          {simulated ? "演示积分" : "已入账积分"} {points > 0 ? "+" : ""}
+          {points}
+        </span>
+      </summary>
+      <p>
+        {simulated
+          ? "以下记录由浏览器模拟，未连接 RabbitMQ。"
+          : events.some((e) => !e.received_at)
+            ? "有事件待处理，请检查本机 make worker 是否运行，稍后刷新订单。"
+            : "全部事件已消费。重复投递不会重复记分。"}
+      </p>
+      <ol>
+        {events.map((e) => (
+          <li key={e.event_id}>
+            <div>
+              <b>{states[e.status]}</b> <small>事件 #{e.event_id}</small>
+            </div>
+            <div>
+              <small>{new Date(e.created_at).toLocaleString("zh-CN")}</small>
+            </div>
+            <div>
+              {state(e)}
+              {!simulated && e.attempts
+                ? " · 发送 " + e.attempts + " 次"
+                : ""}{" "}
+              {e.points !== 0 && (
+                <b>
+                  {e.points > 0 ? "+" : ""}
+                  {e.points} 分
+                </b>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function Root() {
   const [user, set] = useSaved("shiwu-user", "alice");
   return <App key={user} user={user} switchUser={set} />;
@@ -87,6 +156,15 @@ function App({
     [group, filter] = useState(groups[0]),
     [sort, sortBy] = useState("");
   const [status, selectStatus] = useState("");
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [history, setHistory] = useState<number[]>([0]);
+  const before = history[history.length - 1];
+  const [next, setNext] = useState(0);
+  const [loading, setLoading] = useState(true);
+  function changeFilter(value: string) {
+    selectStatus(value);
+    setHistory([0]);
+  }
   const [drawer, open] = useState(""),
     [notice, say] = useState(""),
     [error, fail] = useState("");
@@ -96,12 +174,20 @@ function App({
   const [target, pick] = useState({ id: 0, action: "" });
   const dialog = useRef<HTMLDialogElement>(null);
   const sequence = useRef(0);
+  // 一次只读取当前页面需要的数据。切换标签后，忽略先前请求的迟到响应。
   async function load() {
     const id = ++sequence.current;
     try {
       const [items, list] = await Promise.all([
         client(user, "/products", null, ""),
-        client(user, "/orders", null, ""),
+        page === "shop"
+          ? null
+          : client(
+              user,
+              "/orders",
+              page === "learn" ? { limit: 1 } : { limit: 10, before, status },
+              "",
+            ),
       ]);
       if (id !== sequence.current) return;
       setProducts(
@@ -109,40 +195,58 @@ function App({
           .map((row) => items.find((p: Product) => p.sku === row.sku))
           .filter(Boolean),
       );
-      setOrders(list);
+      if (list) {
+        tick(Date.now());
+        setCounts(list.counts);
+        setNext(list.next_before);
+        setOrders(list.items);
+      }
       fail("");
     } catch (e) {
-      fail(String(e));
+      if (id === sequence.current) fail(String(e));
+    } finally {
+      if (id === sequence.current) setLoading(false);
     }
   }
   useEffect(() => {
-    const go = () => {
-      setPage(location.hash.slice(1) || "shop");
+    const navigate = () => {
+      const route = location.hash.slice(1);
+      setPage(Object.hasOwn(pages, route) ? route : "shop");
+      changeFilter("");
       open("");
       window.scrollTo(0, 0);
     };
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  useEffect(() => {
     const refresh = () => {
+      if (document.hidden) return;
+      tick(Date.now());
       void load();
     };
-    refresh();
-    window.addEventListener("hashchange", go);
+    setLoading(true);
+    tick(Date.now());
+    setOrders([]);
+    setNext(0);
+    void load();
+    document.addEventListener("visibilitychange", refresh);
     window.addEventListener("storage", refresh);
-    const timer = setInterval(() => tick(Date.now()), 15000);
     const poll = setInterval(refresh, 15000);
     return () => {
-      clearInterval(timer);
+      ++sequence.current;
       clearInterval(poll);
-      window.removeEventListener("hashchange", go);
       window.removeEventListener("storage", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [page, status, before, user]);
   useEffect(() => {
     if (drawer) dialog.current?.showModal();
     else dialog.current?.close();
   }, [drawer]);
   useEffect(() => {
     if (notice) {
-      const t = setTimeout(() => say(""), 3200);
+      const t = setTimeout(() => say(""), 2400);
       return () => clearTimeout(t);
     }
   }, [notice]);
@@ -208,8 +312,8 @@ function App({
         toggle(false);
         localStorage.removeItem(key);
       }
-      await load();
-      selectStatus("");
+      if (page === "orders" && !place) await load();
+      else changeFilter("");
       open("");
       location.hash = "orders";
       say("订单 #" + o.id + " · " + states[o.status]);
@@ -227,7 +331,7 @@ function App({
       lock(false);
     }
   }
-  const filtered = orders.filter((o) => !status || status === o.status);
+  const totalOrders = Object.values(counts).reduce((n, c) => n + c, 0);
   const targetOrder = orders.find((o) => o.id === target.id);
   return (
     <>
@@ -277,7 +381,7 @@ function App({
           </p>
         )}
         {page === "learn" ? (
-          <Learn products={products} orders={orders} />
+          <Learn products={products} pending={counts.pending || 0} />
         ) : page === "orders" ? (
           <>
             <div className="row">
@@ -286,66 +390,105 @@ function App({
                 刷新订单
               </button>
             </div>
-            <div className="tabs">
+            <div className="tabs orderFilters">
               {[["", "全部订单"], ...Object.entries(states)].map(
                 ([s, title]) => (
                   <button
                     key={s}
                     className={s === status ? "chosen" : ""}
-                    onClick={() => selectStatus(s)}
+                    onClick={() => changeFilter(s)}
                   >
-                    {title} {orders.filter((o) => !s || o.status === s).length}
+                    {title} {s ? counts[s] || 0 : totalOrders}
                   </button>
                 ),
               )}
             </div>
-            {filtered.map((o) => (
-              <article className="order" key={o.id}>
-                <div className="row">
-                  <strong>订单 #{o.id}</strong>
-                  <span>{new Date(o.created_at).toLocaleString("zh-CN")}</span>
-                  <b>{states[o.status]}</b>
-                </div>
-                {o.items.map((x) => (
-                  <div className="line" key={x.sku}>
-                    <div style={{ background: meta[x.sku].color }}>
-                      <Art sku={x.sku} />
-                    </div>
-                    <strong>{meta[x.sku].name}</strong>
-                    <small>× {x.quantity}</small>
-                    <span>{money(x.unit_price_cents * x.quantity)}</span>
+            {!loading &&
+              orders.map((o) => (
+                <article className="order" key={o.id}>
+                  <div className="row">
+                    <strong>订单 #{o.id}</strong>
+                    <span>
+                      {new Date(o.created_at).toLocaleString("zh-CN")}
+                    </span>
+                    <b>{states[o.status]}</b>
                   </div>
-                ))}
-                <div className="row bottom">
-                  {o.coupon && <small>已优惠 ¥10</small>}
-                  <strong>合计 {money(o.total_cents)}</strong>
-                  {o.status === "pending" && (
-                    <small>
-                      {Math.max(
-                        0,
-                        Math.ceil((Date.parse(o.expires_at) - now) / 60000),
-                      )}{" "}
-                      分钟内支付
-                    </small>
-                  )}
-                  {flow[o.status]?.map((action) => (
-                    <button
-                      key={action}
-                      className={action === "cancel" ? "secondary" : "primary"}
-                      onClick={() => {
-                        pick({ id: o.id, action });
-                        open("action");
-                      }}
-                    >
-                      {actions[action]}
-                    </button>
+                  {o.items.map((x) => (
+                    <div className="line" key={x.sku}>
+                      <div style={{ background: meta[x.sku].color }}>
+                        <Art sku={x.sku} />
+                      </div>
+                      <strong>{meta[x.sku].name}</strong>
+                      <small>× {x.quantity}</small>
+                      <span>{money(x.unit_price_cents * x.quantity)}</span>
+                    </div>
                   ))}
-                </div>
-              </article>
-            ))}
-            {!filtered.length && (
+                  <div className="row bottom">
+                    {o.coupon && <small>已优惠 ¥10</small>}
+                    <strong>合计 {money(o.total_cents)}</strong>
+                    {o.status === "pending" && (
+                      <small>
+                        {Math.max(
+                          0,
+                          Math.ceil((Date.parse(o.expires_at) - now) / 60000),
+                        )}{" "}
+                        分钟内支付
+                      </small>
+                    )}
+                    {flow[o.status]?.map((action) => (
+                      <button
+                        key={action}
+                        className={
+                          action === "cancel" ? "secondary" : "primary"
+                        }
+                        onClick={() => {
+                          pick({ id: o.id, action });
+                          open("action");
+                        }}
+                      >
+                        {actions[action]}
+                      </button>
+                    ))}
+                  </div>
+                  <Events events={o.events || []} />
+                </article>
+              ))}
+            {loading && (
+              <p role="status" className="empty">
+                加载订单中…
+              </p>
+            )}
+            {(next > 0 || history.length > 1) && (
+              <div className="row pagination">
+                <button
+                  className="secondary"
+                  disabled={loading || history.length === 1}
+                  onClick={() => {
+                    setHistory(history.slice(0, -1));
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  上一页
+                </button>
+                <span>第 {history.length} 页</span>
+                <button
+                  className="secondary"
+                  disabled={loading || !next}
+                  onClick={() => {
+                    setHistory([...history, next]);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+            {!loading && !orders.length && (
               <div className="empty">
-                这里还没有{states[status]}订单 <a href="#shop">去选商品 →</a>
+                {before
+                  ? "当前页已无订单，请返回上一页。"
+                  : "这里还没有" + (states[status] || "") + "订单"}{" "}
+                <a href="#shop">去选商品 →</a>
               </div>
             )}
           </>

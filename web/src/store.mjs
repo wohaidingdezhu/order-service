@@ -7,11 +7,43 @@ export const initial = () => ({
   next: 1,
 });
 
+// 演示站只记录实际发生过的状态，不为升级前的历史订单补造事件。
+function record(db, order) {
+  db.nextEvent ??= 1;
+  order.events ??= [];
+  const sign =
+    order.status === "completed" ? 1 : order.status === "refunded" ? -1 : 0;
+  order.events.push({
+    event_id: db.nextEvent++,
+    status: order.status,
+    created_at: new Date().toISOString(),
+    points: sign * Math.floor(order.total_cents / 100),
+    simulated: true,
+  });
+}
+
+export function paginate(orders, { before = 0, status = "", limit = 10 } = {}) {
+  const counts = {},
+    items = [];
+  for (const o of orders) {
+    counts[o.status] = (counts[o.status] || 0) + 1;
+    if (
+      items.length <= limit &&
+      (!before || o.id < before) &&
+      (!status || o.status === status)
+    )
+      items.push(o);
+  }
+  const next_before = items.length > limit ? items[limit - 1].id : 0;
+  return { items: items.slice(0, limit), next_before, counts };
+}
+
 // 演示模式在一次读写中一起更新订单和库存。线上没有服务器和真实付款。
 export function transact(db, owner, path, body, key) {
   for (const o of db.orders) {
     if (o.status === "pending" && Date.parse(o.expires_at) <= Date.now()) {
       o.status = "expired";
+      record(db, o);
       for (const line of o.items)
         db.products.find((p) => p.sku === line.sku).stock += line.quantity;
     }
@@ -73,6 +105,7 @@ export function transact(db, owner, path, body, key) {
     for (const x of items)
       db.products.find((p) => p.sku === x.sku).stock -= x.quantity;
     db.orders.unshift(o);
+    record(db, o);
     return o;
   }
   const [, , id, action] = path.split("/");
@@ -99,6 +132,7 @@ export function transact(db, owner, path, body, key) {
     for (const x of o.items)
       db.products.find((p) => p.sku === x.sku).stock += x.quantity;
   o.status = to;
+  record(db, o);
   return o;
 }
 
@@ -109,7 +143,7 @@ export async function demo(owner, path, body, key) {
     const result = transact(db, owner, path, body, key);
     if (JSON.stringify(db) !== before)
       localStorage.setItem(storageKey, JSON.stringify(db));
-    return result;
+    return path === "/orders" ? paginate(result, body || {}) : result;
   };
   // 同一浏览器的多个标签页共用一把锁。
   return navigator.locks ? navigator.locks.request(storageKey, run) : run();
@@ -141,13 +175,6 @@ export async function api(owner, path, body, key) {
     return data;
   };
   if (path !== "/orders") return fetchPage("");
-  // 后端使用游标分页，演示工作台合并各页后再按状态筛选。
-  const items = [];
-  let before = 0;
-  do {
-    const page = await fetchPage("?limit=50&before=" + before);
-    items.push(...page.items);
-    before = page.next_before;
-  } while (before);
-  return items;
+  // 状态计数由数据库统一返回，不需要为了标签数字拉取整段历史。
+  return fetchPage("?" + new URLSearchParams(body).toString());
 }

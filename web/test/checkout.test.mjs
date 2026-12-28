@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { initial, transact } from "../src/store.mjs";
+import { initial, transact, paginate } from "../src/store.mjs";
 
 const order = {
   items: [
@@ -71,4 +71,39 @@ test("超时和取消只释放一次库存", () => {
     assert.equal(o.status, action === "expire" ? "expired" : "cancelled");
     assert.deepEqual(db.products, initial().products);
   }
+});
+
+test("订单记录只跟随状态改变，重试不会多发积分", () => {
+  const db = initial(),
+    o = place(db);
+  for (const action of ["pay", "ship", "receive", "receive", "pay"])
+    transact(db, "alice", "/orders/1/" + action);
+  assert.deepEqual(
+    o.events.map((e) => e.status),
+    ["pending", "paid", "shipped", "completed"],
+  );
+  assert.equal(o.events.at(-1).points, 108);
+  for (const action of ["return", "refund", "refund"])
+    transact(db, "alice", "/orders/1/" + action);
+  assert.equal(o.events.length, 6);
+  assert.equal(
+    o.events.reduce((n, e) => n + e.points, 0),
+    0,
+  );
+});
+test("状态计数不受游标影响，整页无多余空页", () => {
+  const orders = Array.from({ length: 40 }, (_, i) => ({
+    id: 40 - i,
+    status: i % 2 ? "paid" : "pending",
+  }));
+  const first = paginate(orders, { status: "paid" }),
+    next = paginate(orders, { status: "paid", before: first.next_before });
+  assert.deepEqual(first.counts, { paid: 20, pending: 20 });
+  assert.equal(first.items.length, 10);
+  assert.equal(next.items.length, 10);
+  assert.equal(next.next_before, 0);
+  assert.equal(
+    new Set([...first.items, ...next.items].map((x) => x.id)).size,
+    20,
+  );
 });

@@ -26,12 +26,37 @@ func scan(r pgx.Row) (entity.Checkout, error) {
 	return o, err
 }
 
-func (s Store) List(ctx context.Context, user string, before int64) ([]entity.Checkout, error) {
-	rows, err := s.DB.Query(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND ($2::bigint=0 OR id<$2) ORDER BY id DESC LIMIT 50", user, before)
+// List 先按用户与游标截取当前页，再汇总本页事件。状态数量和页面使用同一个查询快照。
+// 比请求多取一条，恰好装满最后一页时就不用再请求空页。
+func (s Store) List(ctx context.Context, user string, before int64, status string, limit int) (entity.CheckoutPage, error) {
+	const query = `
+ WITH selected AS (
+   SELECT id,items,coupon,total_cents,status,created_at,expires_at
+   FROM checkouts WHERE owner_id=$1 AND ($2::bigint=0 OR id<$2) AND ($3::text='' OR status=$3)
+   ORDER BY id DESC LIMIT $4
+ ), totals AS (
+   SELECT status,count(*) AS n FROM checkouts WHERE owner_id=$1 GROUP BY status
+ ), rows AS (
+   SELECT s.*, COALESCE((
+     SELECT jsonb_agg(jsonb_build_object('event_id',o.event_id,'status',o.status,
+       'created_at',o.created_at,'sent_at',o.sent_at,'attempts',o.attempts,
+       'received_at',r.received_at,'points',coalesce(r.points,0)) ORDER BY o.event_id)
+     FROM order_outbox o LEFT JOIN order_receipts r USING(event_id)
+     WHERE o.checkout_id=s.id
+   ),'[]') AS events FROM selected s
+ )
+ SELECT coalesce((SELECT jsonb_agg(rows ORDER BY id DESC) FROM rows),'[]'),
+        coalesce((SELECT jsonb_object_agg(status,n) FROM totals),'{}')`
+	var page entity.CheckoutPage
+	err := s.DB.QueryRow(ctx, query, user, before, status, limit+1).Scan(&page.Items, &page.Counts)
 	if err != nil {
-		return nil, err
+		return page, fmt.Errorf("订单分页: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Checkout])
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		page.Next = page.Items[limit-1].ID
+	}
+	return page, nil
 }
 
 // Create 先对用户和请求键加事务锁，重试时优先读历史价格快照。

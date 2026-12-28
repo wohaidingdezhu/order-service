@@ -15,5 +15,22 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  rabbit:
+    image: rabbitmq:4.2-management
+    profiles: [mq]
+    hostname: orders-rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: orders
+      RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${MQ_PORT:-15679}:5672"
+    volumes:
+      - orders_messages:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 3s
+      timeout: 6s
+      retries: 30
 volumes:
+  orders_messages:
   orders_data:

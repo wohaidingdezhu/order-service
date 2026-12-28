@@ -39,16 +39,17 @@ func Register(group *gin.RouterGroup, service checkout.Service, fail func(*gin.C
 			fail(c, entity.ErrInvalid)
 			return
 		}
-		items, err := service.List(c.Request.Context(), c.GetString("owner"), before)
+		limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+		if err != nil {
+			fail(c, entity.ErrInvalid)
+			return
+		}
+		page, err := service.Page(c.Request.Context(), c.GetString("owner"), before, c.Query("status"), limit)
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		var next int64
-		if len(items) == 50 {
-			next = items[49].ID
-		}
-		c.JSON(200, gin.H{"items": items, "next_before": next})
+		c.JSON(200, page)
 	})
 	// 这里的支付、发货与退款由本人模拟，真实商户回调需要单独认证。
 	for _, action := range []string{"pay", "cancel", "ship", "receive", "return", "refund"} {

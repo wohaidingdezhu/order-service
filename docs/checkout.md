@@ -25,7 +25,7 @@ curl -i "http://$HTTP_ADDR/v2/orders" \
   -d '{"items":[{"sku":"GO-MUG","quantity":2},{"sku":"GO-BOOK","quantity":1}],"coupon":"SAVE10"}'
 ```
 
-购物车允许 1 到 20 个不同 SKU，每项 1 到 100 件。SAVE10 是满 100 减 10 元的演示优惠，不限使用次数。GET /v2/orders 每页至多 50 条，使用 next_before 作为下一页 before，0 表示结束。第一版的单商品订单单独存储，两个版本共享商品库存。
+购物车允许 1 到 20 个不同 SKU，每项 1 到 100 件。SAVE10 是满 100 减 10 元的演示优惠，不限使用次数。GET /v2/orders 支持 status、before 和 limit，每页 1 到 50 条。浏览器每页 10 条。counts 统计当前用户的所有状态，各行 events 只返回这张订单的流水。使用 next_before 作为下一页 before，0 表示结束。第一版的单商品订单单独存储，两个版本共享商品库存。
 
 POST /v2/orders/{id}/{action} 不需要请求体。动作按以下顺序操作。
 
@@ -49,4 +49,4 @@ Go 进程每 10 秒扫描到期订单，支付也会在持锁后检查 15 分钟
 docker compose exec -T db psql -U orders -d orders < docs/reconcile.sql
 ```
 
-事件先写入 order_outbox，当前不要求消息代理在线。投递成功后才应记录 sent_at。若发送后、记录前崩溃，服务可能再次发送同一事件。学习下一步时，用 event_id 做消费去重，并让去重记录和业务副作用一起提交。
+事件先写入 order_outbox，当前不要求消息代理在线。投递成功后才应记录 sent_at。若发送后、记录前崩溃，服务可能再次发送同一事件。[消息处理器](delivery.md) 用 event_id 做消费去重，并让去重记录和积分流水一起提交。

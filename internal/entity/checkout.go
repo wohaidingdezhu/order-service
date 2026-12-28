@@ -47,3 +47,26 @@ func (o Checkout) Next(action string, due bool) (string, error) {
 	}
 	return "", ErrTransition
 }
+
+// Delivery 展示事件写入、发送确认和业务消费三个独立时刻。
+// 消费者可能在发送端写回 sent_at 之前完成入账。
+type Delivery struct {
+	ID       int64      `json:"event_id"`
+	Status   string     `json:"status"`
+	Created  time.Time  `json:"created_at"`
+	Sent     *time.Time `json:"sent_at"`
+	Received *time.Time `json:"received_at"`
+	Attempts int        `json:"attempts"`
+	Points   int64      `json:"points"`
+}
+
+type CheckoutRow struct {
+	Checkout
+	Events []Delivery `json:"events"`
+}
+
+type CheckoutPage struct {
+	Items  []CheckoutRow  `json:"items"`
+	Next   int64          `json:"next_before"`
+	Counts map[string]int `json:"counts"`
+}

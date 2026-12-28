@@ -13,7 +13,7 @@ import (
 type Repository interface {
 	Create(context.Context, string, string, entity.Basket) (entity.Checkout, bool, error)
 	Change(context.Context, string, int64, string) (entity.Checkout, error)
-	List(context.Context, string, int64) ([]entity.Checkout, error)
+	List(context.Context, string, int64, string, int) (entity.CheckoutPage, error)
 }
 
 type Service struct{ Repository }
@@ -33,4 +33,17 @@ func (s Service) Place(ctx context.Context, user, key string, b entity.Basket) (
 		}
 	}
 	return s.Create(ctx, user, key, b)
+}
+
+// Page 的筛选范围只影响订单列表。标签上的数量始终统计当前用户全部订单。
+func (s Service) Page(ctx context.Context, user string, before int64, status string, limit int) (entity.CheckoutPage, error) {
+	if user == "" || before < 0 || limit < 1 || limit > 50 {
+		return entity.CheckoutPage{}, entity.ErrInvalid
+	}
+	switch status {
+	case "", "pending", "paid", "shipped", "completed", "expired", "cancelled", "returning", "refunded":
+		return s.List(ctx, user, before, status, limit)
+	default:
+		return entity.CheckoutPage{}, entity.ErrInvalid
+	}
 }

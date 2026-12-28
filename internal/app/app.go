@@ -52,7 +52,7 @@ func Run(ctx context.Context, args []string) error {
 	}
 	// 就绪检查还要确认业务表可读，防止空数据库被误判为可用。
 	ready := func(ctx context.Context) error {
-		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id FROM orders o, products p, checkouts c LIMIT 0")
+		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id, r.points FROM orders o, products p, checkouts c, order_receipts r LIMIT 0")
 		return err
 	}
 	if err = ready(startup); err != nil {
