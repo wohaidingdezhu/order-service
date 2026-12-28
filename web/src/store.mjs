@@ -11,13 +11,19 @@ export const initial = () => ({
 function record(db, order) {
   db.nextEvent ??= 1;
   order.events ??= [];
-  const sign =
-    order.status === "completed" ? 1 : order.status === "refunded" ? -1 : 0;
+  // 老版本的订单没有积分流水，退款只能扣回实际发放过的分数。
+  let points = 0;
+  if (order.status === "completed")
+    points = Math.floor(order.total_cents / 100);
+  if (order.status === "refunded") {
+    const award = order.events.find((e) => e.status === "completed");
+    if (award) points = -award.points;
+  }
   order.events.push({
     event_id: db.nextEvent++,
     status: order.status,
     created_at: new Date().toISOString(),
-    points: sign * Math.floor(order.total_cents / 100),
+    points,
     simulated: true,
   });
 }

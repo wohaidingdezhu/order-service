@@ -45,6 +45,21 @@ export function DeliveryLab() {
       <p aria-live="polite">
         {phase + 1} / 4　{text}
       </p>
+      <details>
+        <summary>为什么断线后不会多记一笔？</summary>
+        <p>
+          ACK
+          表示消费者已处理消息。如果先确认再记账，中途断线可能丢失积分。先记账再确认，重复投递就要用同一事件编号去重。
+        </p>
+        <pre>
+          {
+            "-- 同一事件只允许写入一条流水\nINSERT INTO order_receipts(event_id, points)\nVALUES (42, 108)\nON CONFLICT(event_id) DO NOTHING;"
+          }
+        </pre>
+        <a href="https://github.com/wohaidingdezhu/order-service/blob/main/internal/delivery/outbox.go">
+          查看 Go 消费源码 ↗
+        </a>
+      </details>
       <div className="row">
         <a href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/delivery.md">
           本机运行 make mq-test ↗

@@ -107,3 +107,17 @@ test("状态计数不受游标影响，整页无多余空页", () => {
     20,
   );
 });
+
+test("旧订单没有发放积分，升级后退款也不扣分", () => {
+  const db = initial(),
+    o = place(db);
+  o.status = "completed";
+  delete o.events;
+  for (const action of ["return", "refund", "refund"])
+    transact(db, "alice", "/orders/1/" + action);
+  assert.deepEqual(
+    o.events.map((e) => e.points),
+    [0, 0],
+  );
+  assert.deepEqual(db.products, initial().products);
+});

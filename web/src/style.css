@@ -899,8 +899,7 @@ pre {
     padding: 0 3px;
   }
   .toast {
-    bottom: auto;
-    top: 60px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
     pointer-events: none;
   }
 }

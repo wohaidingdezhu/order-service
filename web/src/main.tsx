@@ -312,7 +312,8 @@ function App({
         toggle(false);
         localStorage.removeItem(key);
       }
-      if (page === "orders" && !place) await load();
+      // 已在全部订单首页时，地址和筛选条件不变，需要主动刷新新订单。
+      if (page === "orders" && (!place || (!before && !status))) await load();
       else changeFilter("");
       open("");
       location.hash = "orders";
