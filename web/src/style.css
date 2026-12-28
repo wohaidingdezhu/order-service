@@ -794,3 +794,37 @@ pre {
     flex-wrap: nowrap;
   }
 }
+.trace {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 15px;
+  margin-top: 14px;
+}
+.trace div {
+  background: #eef5f1;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.trace small {
+  display: block;
+  margin-bottom: 5px;
+}
+.trace div:last-child {
+  background: #fff1cd;
+}
+@media (max-width: 650px) {
+  .trace {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .trace div {
+    display: flex;
+    gap: 14px;
+    padding: 10px;
+  }
+  .trace small {
+    margin: 0;
+  }
+}

@@ -3,9 +3,9 @@ const steps = [
   [
     "变量定义",
     "先给一个值起个名字。stock 是整数，表示货架上还能买多少件。",
-    "// 用 := 声明并初始化变量\nstock := 10\nquantity := 2\nstock -= quantity\nfmt.Println(stock)",
+    "// 用 := 声明并初始化变量\nstock := 10\nquantity := 2\nif quantity > 0 && quantity <= stock {\n  stock -= quantity // 库存足够才扣减\n}\nfmt.Println(stock)",
     "同一作用域用 := 重复声明同一个变量会编译失败。给已有变量赋值用 =。",
-    "entity/order.go",
+    "cmd/stock/main.go",
   ],
   [
     "中间件",
@@ -38,7 +38,7 @@ const steps = [
   [
     "Repository",
     "在同一个事务中锁商品、计算金额、写入订单并扣库存。任何一行失败，前面已写的行会一起回滚。",
-    "// 只有剩余库存足够，更新才能成功\nUPDATE products SET stock=stock+$1\nWHERE sku=$2 AND stock+$1>=0",
+    "-- 只有剩余库存足够，更新才能成功\nUPDATE products SET stock=stock+$1\nWHERE sku=$2 AND stock+$1>=0",
     "先读库存再在应用中无条件写回，会让两个请求买到同一件。",
     "repo/persistent/checkout/checkout.go",
   ],
@@ -50,6 +50,79 @@ const steps = [
     "repo/persistent/checkout/checkout.go",
   ],
 ];
+// 每步先预测，再执行固定示例。页面不请求写接口，真实测试命令在下方。
+const trials = [
+  ["把数量改成 11 会怎样？", "go run ./cmd/stock"],
+  [
+    "去掉 Authorization 会怎样？",
+    "go test -v ./internal/controller/restapi/v1 -run TestGuard/anonymous",
+  ],
+  [
+    "请求里多传 price 会怎样？",
+    "go test -v ./internal/controller/restapi/v1 -run TestGuard/price",
+  ],
+  ["两件商品的输入顺序交换会怎样？", "make integration"],
+  ["支付后又收到相同支付请求会怎样？", "make stress"],
+  ["杯子库存不足，先扣的书怎么办？", "make integration"],
+  [
+    "整单退款后如何检查流水？",
+    "docker compose exec -T db psql -U orders -d orders < docs/reconcile.sql",
+  ],
+];
+const traces = [
+  [
+    ["有效令牌", "Bearer 凭证", "身份通过", "owner = alice"],
+    ["缺少令牌", "无凭证", "拒绝请求", "401 · 不进入业务层"],
+  ],
+  [
+    ["只传商品", "SKU + 数量", "JSON 解码", "得到购物车"],
+    ["多传价格", "含 price 字段", "拒绝未知字段", "400 · 未扣库存"],
+  ],
+  [
+    ["杯子在前", "MUG、BOOK", "按 SKU 排序", "先锁 BOOK，再锁 MUG"],
+    ["书在前", "BOOK、MUG", "按 SKU 排序", "先锁 BOOK，再锁 MUG"],
+  ],
+  [
+    ["首次支付", "pending", "pay", "paid · 新增 1 个支付事件"],
+    ["重复支付", "paid", "pay", "paid · 不再写事件"],
+    ["已超时", "pending", "超时后 pay", "expired · 回补库存"],
+  ],
+  [
+    ["库存足够", "书 10、杯 5", "买 1 本书和 2 只杯", "提交 · 书 9、杯 3"],
+    ["杯子不足", "书 10、杯 5", "买 1 本书和 9 只杯", "回滚 · 书 10、杯 5"],
+  ],
+  [
+    ["退款完整", "预扣 2 只杯", "退回 2 只", "净变化 0 · 无差异"],
+    ["假设少退一只", "预扣 2 只杯", "只退回 1 只", "净变化 −1 · 对账报警"],
+  ],
+];
+function Trace({ step }: { step: number }) {
+  const [index, pick] = useState(0);
+  const options = traces[step - 1];
+  return (
+    <>
+      <div className="tabs">
+        {options.map(([label], i) => (
+          <button
+            className={index === i ? "chosen" : ""}
+            key={label}
+            onClick={() => pick(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="trace" aria-live="polite">
+        {options[index].slice(1).map((v, i) => (
+          <div key={i}>
+            <small>{["输入", "处理", "结果"][i]}</small>
+            {v}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 export function Learn({
   products,
   orders,
@@ -80,6 +153,9 @@ export function Learn({
       <article className="lesson">
         <h2>{title}</h2>
         <p>{desc}</p>
+        <p>
+          <strong>先猜一猜　{trials[step][0]}</strong>
+        </p>
         <pre>{code.replace("quantity := 2", "quantity := " + qty)}</pre>
         {step === 0 && (
           <>
@@ -88,20 +164,36 @@ export function Learn({
               <input
                 type="range"
                 min="1"
-                max="10"
+                max="11"
                 value={qty}
                 onChange={(e) => set(+e.target.value)}
               />
             </label>
             <div className="units">
               {Array.from({ length: 10 }, (_, i) => (
-                <i key={i} style={{ opacity: i < 10 - qty ? 1 : 0.16 }} />
+                <i
+                  key={i}
+                  style={{ opacity: i < (qty > 10 ? 10 : 10 - qty) ? 1 : 0.16 }}
+                />
               ))}
             </div>
             <strong>
-              示例库存 10 − {qty} = {10 - qty} 件
+              {qty > 10
+                ? "库存不足，拒绝购买。仍有 10 件。"
+                : "示例库存 10 − " + qty + " = " + (10 - qty) + " 件"}
             </strong>
           </>
+        )}
+        {step > 0 && <Trace key={step} step={step} />}
+        <p>
+          本地验证 · 在项目根目录运行{step === 6 ? "（需先启动本机服务）" : ""}
+        </p>
+        <pre>{trials[step][1]}</pre>
+        {step === 0 && (
+          <p>
+            命令默认购买 2 件。滑块只改变网页示例，想改变终端输出，请修改
+            cmd/stock/main.go 的 quantity。
+          </p>
         )}
         <p>
           <b>常见错误</b>　{err}
@@ -109,8 +201,8 @@ export function Learn({
         <div className="row">
           <a
             href={
-              "https://github.com/wohaidingdezhu/order-service/blob/main/internal/" +
-              path
+              "https://github.com/wohaidingdezhu/order-service/blob/main/" +
+              (step === 0 ? path : "internal/" + path)
             }
           >
             查看项目源码 ↗
@@ -148,6 +240,9 @@ export function Learn({
         )}
       </article>
       <div className="links">
+        <a href="https://wohaidingdezhu.github.io/study-go/#/basics/go?at=p03">
+          第 3 集 · 声明变量与重新赋值 ↗
+        </a>
         <a href="https://wohaidingdezhu.github.io/study-go/#/basics/go?at=p01">
           Go 34 集跟学 ↗
         </a>
