@@ -1,0 +1,26 @@
+{
+  "name": "order-service-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "dev": "node build.mjs --local && node serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "tsc",
+    "format": "prettier --write src test *.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "esbuild": "0.27.3",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

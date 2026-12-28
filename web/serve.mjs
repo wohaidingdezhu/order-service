@@ -1,0 +1,93 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+
+// 仅限本机演示。只代理约定路由，禁止浏览器跨站调用或指定任意上游主机。
+const config = Object.fromEntries(
+  (await readFile("../.env", "utf8"))
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.split("=")),
+);
+const host = "127.0.0.1:5177";
+if (!/^127\.0\.0\.1:\d+$/.test(config.HTTP_ADDR))
+  throw Error("HTTP_ADDR 需要绑定到 127.0.0.1");
+createServer(async (req, res) => {
+  const send = (status, content, type = "application/json") => {
+    res.writeHead(status, {
+      "Content-Type": type,
+      "Cache-Control": "no-store",
+      "X-Frame-Options": "DENY",
+    });
+    res.end(content);
+  };
+  try {
+    const origin = "http://" + host;
+    if (
+      req.headers.host !== host ||
+      (req.headers.origin && req.headers.origin !== origin)
+    )
+      return send(403, "{}");
+    const { pathname, search } = new URL(req.url, origin);
+    if (
+      req.method === "GET" &&
+      (pathname === "/" || /^\/main-[A-Z0-9]+\.(css|js)$/.test(pathname))
+    ) {
+      const file = pathname === "/" ? "/index.html" : pathname;
+      return send(
+        200,
+        await readFile("dist-local" + file),
+        file.endsWith("js")
+          ? "text/javascript"
+          : file.endsWith("css")
+            ? "text/css"
+            : "text/html",
+      );
+    }
+    const user = req.headers["x-shop-user"];
+    const token =
+      user === "alice"
+        ? config.ALICE_TOKEN
+        : user === "bob"
+          ? config.BOB_TOKEN
+          : null;
+    const allowed =
+      req.method === "GET"
+        ? /^\/(v1\/products|v2\/orders)$/
+        : /^\/v2\/orders(\/\d+\/(cancel|pay|ship|receive|return|refund))?$/;
+    if (
+      !token ||
+      !["GET", "POST"].includes(req.method) ||
+      !allowed.test(pathname)
+    )
+      return send(404, "{}");
+    let body = "";
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 4096) return send(413, "{}");
+    }
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+    if (req.headers["idempotency-key"])
+      headers["Idempotency-Key"] = req.headers["idempotency-key"];
+    const result = await fetch(
+      "http://" + config.HTTP_ADDR + pathname + search,
+      {
+        method: req.method,
+        headers,
+        body: body || undefined,
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    send(result.status, await result.text());
+  } catch {
+    send(
+      502,
+      JSON.stringify({
+        message: "无法访问本地服务，请检查 make dev 是否正在运行",
+      }),
+    );
+  }
+}).listen(5177, "127.0.0.1", () => console.log("本地商店 http://" + host));

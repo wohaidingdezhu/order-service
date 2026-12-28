@@ -1,0 +1,153 @@
+import { catalog } from "./catalog.mjs";
+
+export const storageKey = "shiwu-store-v1";
+export const initial = () => ({
+  products: structuredClone(catalog),
+  orders: [],
+  next: 1,
+});
+
+// 演示模式在一次读写中一起更新订单和库存。线上没有服务器和真实付款。
+export function transact(db, owner, path, body, key) {
+  for (const o of db.orders) {
+    if (o.status === "pending" && Date.parse(o.expires_at) <= Date.now()) {
+      o.status = "expired";
+      for (const line of o.items)
+        db.products.find((p) => p.sku === line.sku).stock += line.quantity;
+    }
+  }
+  if (path === "/products") return db.products;
+  if (path === "/orders") return db.orders.filter((x) => x.owner === owner);
+  if (path === "/place") {
+    const { items, coupon } = body;
+    if (
+      !key ||
+      !items.length ||
+      items.length > 20 ||
+      new Set(items.map((x) => x.sku)).size !== items.length ||
+      !["", "SAVE10"].includes(coupon)
+    )
+      throw Error("请检查商品和优惠券");
+    const old = db.orders.find((o) => o.owner === owner && o.key === key);
+    if (old) {
+      if (
+        old.coupon !== coupon ||
+        items.length !== old.items.length ||
+        items.some(
+          (x) =>
+            !old.items.some(
+              (y) => y.sku === x.sku && y.quantity === x.quantity,
+            ),
+        )
+      )
+        throw Error("请求编号已用于其他订单");
+      return old;
+    }
+    let total = 0;
+    // 先检查整张购物车。任意一行校验失败，其他商品也不扣库存。
+    const snapshots = items.map(({ sku, quantity }) => {
+      const p = db.products.find((p) => p.sku === sku);
+      if (
+        !p ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > 100 ||
+        p.stock < quantity
+      )
+        throw Error("库存不足，请调整商品数量");
+      total += p.price_cents * quantity;
+      return { sku, quantity, unit_price_cents: p.price_cents };
+    });
+    if (coupon && total < 10000) throw Error("满 100 元才能使用优惠券");
+    const o = {
+      id: db.next++,
+      owner,
+      key,
+      items: snapshots,
+      coupon,
+      total_cents: total - (coupon ? 1000 : 0),
+      status: "pending",
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 900000).toISOString(),
+    };
+    for (const x of items)
+      db.products.find((p) => p.sku === x.sku).stock -= x.quantity;
+    db.orders.unshift(o);
+    return o;
+  }
+  const [, , id, action] = path.split("/");
+  const o = db.orders.find((x) => x.owner === owner && x.id === Number(id));
+  if (!o) throw Error("订单不存在");
+  const [from, to] =
+    {
+      pay: ["pending", "paid"],
+      cancel: ["pending", "cancelled"],
+      ship: ["paid", "shipped"],
+      receive: ["shipped", "completed"],
+      return: ["completed", "returning"],
+      refund: ["returning", "refunded"],
+    }[action] || [];
+  if (
+    o.status === to ||
+    o.status === "expired" ||
+    (action === "pay" &&
+      ["shipped", "completed", "returning", "refunded"].includes(o.status))
+  )
+    return o;
+  if (o.status !== from) throw Error("订单状态已变化，请刷新查看");
+  if (["cancel", "refund"].includes(action))
+    for (const x of o.items)
+      db.products.find((p) => p.sku === x.sku).stock += x.quantity;
+  o.status = to;
+  return o;
+}
+
+export async function demo(owner, path, body, key) {
+  const run = () => {
+    const db = JSON.parse(localStorage.getItem(storageKey)) ?? initial();
+    const before = JSON.stringify(db);
+    const result = transact(db, owner, path, body, key);
+    if (JSON.stringify(db) !== before)
+      localStorage.setItem(storageKey, JSON.stringify(db));
+    return result;
+  };
+  // 同一浏览器的多个标签页共用一把锁。
+  return navigator.locks ? navigator.locks.request(storageKey, run) : run();
+}
+
+// 本地开发服务器为允许的请求附加令牌，React 无法读取 .env。
+export async function api(owner, path, body, key) {
+  const place = path === "/place";
+  const read = path === "/products" || path === "/orders";
+  const fetchPage = async (suffix) => {
+    const response = await fetch(
+      (path === "/products" ? "/v1" : "/v2") +
+        (place ? "/orders" : path) +
+        suffix,
+      {
+        method: read ? "GET" : "POST",
+        headers: {
+          "X-Shop-User": owner,
+          ...(place
+            ? { "Idempotency-Key": key, "Content-Type": "application/json" }
+            : {}),
+        },
+        body: place ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    const data = await response.json();
+    if (!response.ok) throw Error(data.message || "请求失败");
+    return data;
+  };
+  if (path !== "/orders") return fetchPage("");
+  // 后端使用游标分页，演示工作台合并各页后再按状态筛选。
+  const items = [];
+  let before = 0;
+  do {
+    const page = await fetchPage("?limit=50&before=" + before);
+    items.push(...page.items);
+    before = page.next_before;
+  } while (before);
+  return items;
+}

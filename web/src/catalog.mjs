@@ -1,0 +1,52 @@
+// 页面插画和分类按 SKU 关联。只有 Pages 演示才用这里的价格与库存。
+export const catalog = [
+  ["GO-MUG", "咖啡杯", 2990, 5, "生活好物", "暖阳黄 · 350 ml", "#faecd4"],
+  [
+    "AUDIO",
+    "云朵头戴式耳机",
+    32900,
+    8,
+    "数码配件",
+    "雾霾蓝 · 无线降噪",
+    "#e3ebfa",
+  ],
+  [
+    "GO-BOOK",
+    "Go 实战手册",
+    5900,
+    10,
+    "文具图书",
+    "开发指南 · 平装版",
+    "#dcefe4",
+  ],
+  [
+    "CLOCK",
+    "薄荷复古闹钟",
+    6900,
+    7,
+    "生活好物",
+    "薄荷绿 · 静音机芯",
+    "#fae6dc",
+  ],
+  ["NOTE", "日程手账本", 3900, 9, "文具图书", "柿子橙 · A5", "#fbe6df"],
+  [
+    "LAMP",
+    "奶油蘑菇台灯",
+    15900,
+    4,
+    "生活好物",
+    "奶油白 · 三档调光",
+    "#e5e7f5",
+  ],
+  ["KEYS", "机械键盘", 26900, 6, "数码配件", "抹茶绿 · 68 键", "#e5f0ed"],
+  ["BAG", "自然帆布袋", 4900, 8, "生活好物", "原色棉 · 单肩", "#f3ebde"],
+].map(([sku, name, price_cents, stock, category, detail, color]) => ({
+  sku,
+  name,
+  price_cents,
+  stock,
+  category,
+  detail,
+  color,
+}));
+export const meta = Object.fromEntries(catalog.map((item) => [item.sku, item]));
