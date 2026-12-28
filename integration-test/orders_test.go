@@ -19,7 +19,9 @@ import (
 
 	v1 "order-service/internal/controller/restapi/v1"
 	"order-service/internal/entity"
+	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 	"order-service/migrations"
 )
@@ -64,7 +66,7 @@ func setup(t *testing.T) lab {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.TestMode)
-	handler := v1.New(order.New(persistent.New(db)), db.Ping, map[string]string{"alice": "a", "bob": "b"})
+	handler := v1.New(order.New(persistent.New(db)), db.Ping, map[string]string{"alice": "a", "bob": "b"}, &checkout.Service{Repository: shopdb.Store{DB: db}})
 	return lab{db, handler}
 }
 
@@ -251,14 +253,16 @@ func TestCancelRollback(t *testing.T) {
 
 func TestMigrationRoundTrip(t *testing.T) {
 	l := setup(t)
-	rollback, err := os.ReadFile("../migrations/001_orders.down.sql")
-	if err != nil {
-		t.Fatal(err)
+	for _, filename := range []string{"002_checkout", "001_orders"} {
+		rollback, err := os.ReadFile("../migrations/" + filename + ".down.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = l.db.Exec(t.Context(), string(rollback)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err = l.db.Exec(t.Context(), string(rollback)); err != nil {
-		t.Fatal(err)
-	}
-	if err = migrations.Apply(t.Context(), l.db, true); err != nil {
+	if err := migrations.Apply(t.Context(), l.db, true); err != nil {
 		t.Fatal(err)
 	}
 	l.check(t, 10, 0)

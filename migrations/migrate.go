@@ -13,6 +13,9 @@ import (
 //go:embed 001_orders.up.sql
 var initial string
 
+//go:embed 002_checkout.up.sql
+var checkout string
+
 //go:embed demo.sql
 var demo string
 
@@ -26,7 +29,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, seed bool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS order_schema_versions (version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		for i, sql := range []string{initial} {
+		for i, sql := range []string{initial, checkout} {
 			version := i + 1
 			tag, err := tx.Exec(ctx, "INSERT INTO order_schema_versions(version) VALUES($1) ON CONFLICT DO NOTHING", version)
 			if err != nil {

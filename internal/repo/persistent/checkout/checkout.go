@@ -1,0 +1,182 @@
+// Package checkout 持久化整张订单。每次写操作要同时维护商品库存、库存流水和业务事件。
+package checkout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"order-service/internal/entity"
+)
+
+type Store struct{ DB *pgxpool.Pool }
+
+const cols = "id,items,coupon,total_cents,status,created_at,expires_at"
+
+func scan(r pgx.Row) (entity.Checkout, error) {
+	var o entity.Checkout
+	err := r.Scan(&o.ID, &o.Items, &o.Coupon, &o.Total, &o.Status, &o.Created, &o.Expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return o, entity.ErrOrder
+	}
+	return o, err
+}
+
+func (s Store) List(ctx context.Context, user string, before int64) ([]entity.Checkout, error) {
+	rows, err := s.DB.Query(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND ($2::bigint=0 OR id<$2) ORDER BY id DESC LIMIT 50", user, before)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Checkout])
+}
+
+// Create 先对用户和请求键加事务锁，重试时优先读历史价格快照。
+// 商品锁也按固定顺序获取，跨进程仍由数据库统一仲裁。
+func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (entity.Checkout, bool, error) {
+	var result entity.Checkout
+	var created bool
+	err := pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user+":"+key); err != nil {
+			return err
+		}
+		old, err := scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND request_key=$2", user, key))
+		if err == nil {
+			if old.Coupon != b.Coupon || len(old.Items) != len(b.Items) {
+				return entity.ErrKey
+			}
+			for i, line := range b.Items {
+				if old.Items[i].Line != line {
+					return entity.ErrKey
+				}
+			}
+			result = old
+			return nil
+		}
+		if !errors.Is(err, entity.ErrOrder) {
+			return err
+		}
+		var items []entity.Snapshot
+		var total int64
+		for _, line := range b.Items {
+			var price int64
+			err = tx.QueryRow(ctx, "SELECT price_cents FROM products WHERE sku=$1 FOR UPDATE", line.SKU).Scan(&price)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return entity.ErrProduct
+			}
+			if err != nil {
+				return err
+			}
+			items = append(items, entity.Snapshot{Line: line, UnitPrice: price})
+			total += int64(line.Quantity) * price
+		}
+		if b.Coupon == "SAVE10" {
+			if total < 10000 {
+				return entity.ErrInvalid
+			}
+			total -= 1000
+		}
+		result, err = scan(tx.QueryRow(ctx, "INSERT INTO checkouts(owner_id,request_key,items,coupon,total_cents) VALUES($1,$2,$3,$4,$5) RETURNING "+cols, user, key, items, b.Coupon, total))
+		if err != nil {
+			return err
+		}
+		created = true
+		return record(ctx, tx, result)
+	})
+	if err != nil {
+		return entity.Checkout{}, false, fmt.Errorf("checkout: %w", err)
+	}
+	return result, created, nil
+}
+
+func record(ctx context.Context, tx pgx.Tx, o entity.Checkout) error {
+	// 支付时已经预扣过，只有下单、关闭、退款动作会改变库存。
+	if o.Status == "pending" || o.Status == "expired" || o.Status == "cancelled" || o.Status == "refunded" {
+		for _, line := range o.Items {
+			delta := line.Quantity
+			if o.Status == "pending" {
+				delta = -delta
+			}
+			tag, err := tx.Exec(ctx, "UPDATE products SET stock=stock+$1 WHERE sku=$2 AND stock+$1>=0", delta, line.SKU)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return entity.ErrStock
+			}
+			if _, err = tx.Exec(ctx, "INSERT INTO inventory_log(checkout_id,sku,change,reason) VALUES($1,$2,$3,$4)", o.ID, line.SKU, delta, o.Status); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := tx.Exec(ctx, "INSERT INTO order_outbox(checkout_id,status) VALUES($1,$2)", o.ID, o.Status)
+	return err
+}
+
+func (s Store) Change(ctx context.Context, user string, id int64, action string) (entity.Checkout, error) {
+	var o entity.Checkout
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var err error
+		o, err = scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND id=$2 FOR UPDATE", user, id))
+		if err != nil {
+			return err
+		}
+		// 获得行锁后再读数据库时钟，防止等待锁期间超过支付期限。
+		var due bool
+		if err = tx.QueryRow(ctx, "SELECT clock_timestamp()>=$1::timestamptz", o.Expires).Scan(&due); err != nil {
+			return err
+		}
+		next, err := o.Next(action, due)
+		if err != nil || next == o.Status {
+			return err
+		}
+		o.Status = next
+		if _, err = tx.Exec(ctx, "UPDATE checkouts SET status=$1 WHERE id=$2", next, id); err != nil {
+			return err
+		}
+		return record(ctx, tx, o)
+	})
+	return o, err
+}
+
+// Expire 只扫描已到期记录。实际更新仍经过 Change 的行锁和状态校验。
+func (s Store) Expire(ctx context.Context) error {
+	rows, err := s.DB.Query(ctx, "SELECT owner_id,id FROM checkouts WHERE status='pending' AND expires_at<=now() ORDER BY expires_at LIMIT 100")
+	if err != nil {
+		return err
+	}
+	type task struct {
+		Owner string
+		ID    int64
+	}
+	tasks, err := pgx.CollectRows(rows, pgx.RowToStructByPos[task])
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		if _, err = s.Change(ctx, t.Owner, t.ID, "expire"); err != nil && !errors.Is(err, entity.ErrTransition) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s Store) Schedule(ctx context.Context) {
+	timer := time.NewTicker(10 * time.Second)
+	defer timer.Stop()
+	for {
+		batch, cancel := context.WithTimeout(ctx, 8*time.Second)
+		if err := s.Expire(batch); err != nil && ctx.Err() == nil {
+			slog.Error("超时关单失败", "err", err)
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+	}
+}

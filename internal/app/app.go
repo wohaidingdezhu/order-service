@@ -14,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	v1 "order-service/internal/controller/restapi/v1"
+	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 	"order-service/migrations"
 )
@@ -50,7 +52,7 @@ func Run(ctx context.Context, args []string) error {
 	}
 	// 就绪检查还要确认业务表可读，防止空数据库被误判为可用。
 	ready := func(ctx context.Context) error {
-		_, err := db.Exec(ctx, "SELECT o.id, p.stock FROM orders o, products p LIMIT 0")
+		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id FROM orders o, products p, checkouts c LIMIT 0")
 		return err
 	}
 	if err = ready(startup); err != nil {
@@ -66,7 +68,12 @@ func Run(ctx context.Context, args []string) error {
 	}
 	gin.SetMode(gin.ReleaseMode)
 	service := order.New(persistent.New(db))
-	router := v1.New(service, ready, map[string]string{"alice": a, "bob": b})
+	shop := shopdb.Store{DB: db}
+	worker, stop := context.WithCancel(ctx)
+	finished := make(chan struct{})
+	go func() { defer close(finished); shop.Schedule(worker) }()
+	defer func() { stop(); <-finished }()
+	router := v1.New(service, ready, map[string]string{"alice": a, "bob": b}, &checkout.Service{Repository: shop})
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)

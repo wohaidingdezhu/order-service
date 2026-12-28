@@ -1,0 +1,120 @@
+package integration_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"order-service/internal/entity"
+	shopdb "order-service/internal/repo/persistent/checkout"
+)
+
+const basket = `{"items":[{"sku":"GO-MUG","quantity":2},{"sku":"GO-BOOK","quantity":1}],"coupon":"SAVE10"}`
+
+func (l lab) checkout(user, path, key, body string) *httptest.ResponseRecorder {
+	method := "POST"
+	if key == "" && path == "" {
+		method = "GET"
+	}
+	r := httptest.NewRequest(method, "/v2/orders"+path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+user)
+	r.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		r.Header.Set("Idempotency-Key", key)
+	}
+	w := httptest.NewRecorder()
+	l.router.ServeHTTP(w, r)
+	return w
+}
+
+// 独立核对库存、流水和事件数。不能只检查支付响应返回 200。
+func (l lab) reconcile(t *testing.T, book, mug, logs, events int) {
+	t.Helper()
+	var got [4]int
+	err := l.db.QueryRow(t.Context(), `SELECT
+        (SELECT stock FROM products WHERE sku='GO-BOOK'),
+        (SELECT stock FROM products WHERE sku='GO-MUG'),
+        (SELECT count(*) FROM inventory_log),
+        (SELECT count(*) FROM order_outbox)`).Scan(&got[0], &got[1], &got[2], &got[3])
+	if err != nil || got != [4]int{book, mug, logs, events} {
+		t.Fatalf("book, mug, log, outbox = %v err=%v", got, err)
+	}
+}
+
+func TestConcurrentBasket(t *testing.T) {
+	l := setup(t)
+	// 排序后先扣书再扣杯。杯子库存不足时，书的变动必须一起回滚。
+	expect(t, l.checkout("a", "", "k", strings.Replace(basket, "quantity\":2", "quantity\":9", 1)), 409)
+	l.reconcile(t, 10, 5, 0, 0)
+	created := 0
+	var o entity.Checkout
+	for _, w := range burst(12, func(int) *httptest.ResponseRecorder { return l.checkout("a", "", "k", basket) }) {
+		if w.Code == 201 {
+			created++
+		} else {
+			expect(t, w, 200)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &o); err != nil || o.Total != 10880 || len(o.Items) != 2 || o.Status != "pending" {
+			t.Fatalf("checkout %+v err=%v", o, err)
+		}
+	}
+	if created != 1 {
+		t.Fatal(created)
+	}
+	l.reconcile(t, 9, 3, 2, 1)
+	path := fmt.Sprintf("/%d/", o.ID)
+	expect(t, l.checkout("b", path+"pay", "", ""), 404)
+	expect(t, l.checkout("a", "", "k", strings.Replace(basket, "SAVE10", "", 1)), 409)
+	expect(t, l.checkout("a", path+"ship", "", ""), 409)
+	for _, w := range burst(8, func(int) *httptest.ResponseRecorder { return l.checkout("a", path+"pay", "", "") }) {
+		expect(t, w, 200)
+	}
+	l.reconcile(t, 9, 3, 2, 2)
+	for _, action := range []string{"ship", "pay", "receive", "return", "refund", "refund"} {
+		expect(t, l.checkout("a", path+action, "", ""), 200)
+	}
+	l.reconcile(t, 10, 5, 4, 6)
+	if !strings.Contains(string(expect(t, l.checkout("a", "", "", ""), 200)), `"status":"refunded"`) {
+		t.Fatal("missing refund")
+	}
+	if strings.Contains(string(expect(t, l.checkout("b", "", "", ""), 200)), `"status":"refunded"`) {
+		t.Fatal("unexpected order")
+	}
+}
+
+func TestExpireAndCancel(t *testing.T) {
+	for _, mode := range []string{"expire", "late-pay", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			l := setup(t)
+			var o entity.Checkout
+			if err := json.Unmarshal(expect(t, l.checkout("a", "", "key", basket), 201), &o); err != nil {
+				t.Fatal(err)
+			}
+			path := fmt.Sprintf("/%d/", o.ID)
+			if mode != "cancel" {
+				if _, err := l.db.Exec(t.Context(), "UPDATE checkouts SET expires_at=now()-interval '1 second'"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch mode {
+			case "cancel":
+				expect(t, l.checkout("a", path+"cancel", "", ""), 200)
+				expect(t, l.checkout("a", path+"cancel", "", ""), 200)
+			case "late-pay":
+				data := expect(t, l.checkout("a", path+"pay", "", ""), 200)
+				if !strings.Contains(string(data), `"expired"`) {
+					t.Fatal(string(data))
+				}
+			}
+			s := shopdb.Store{DB: l.db}
+			for range 2 {
+				if err := s.Expire(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l.reconcile(t, 10, 5, 4, 2)
+		})
+	}
+}

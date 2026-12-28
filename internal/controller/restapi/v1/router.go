@@ -12,14 +12,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"order-service/internal/controller/restapi/v2"
 	"order-service/internal/entity"
+	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 )
 
 type handler struct{ service *order.Service }
 
 // New 接受由启动层验证过的两枚演示令牌。请求体不能指定或更改用户身份。
-func New(service *order.Service, ping func(context.Context) error, tokens map[string]string) http.Handler {
+func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service) http.Handler {
 	router := gin.New()
 	router.Use(observe, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
 		slog.Error("panic recovered", "request_id", c.GetString("request_id"))
@@ -33,6 +35,9 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 		}
 		c.JSON(200, gin.H{"status": "ready"})
 	})
+	if shop != nil {
+		v2.Register(router.Group("/v2", authenticate(tokens)), *shop, respondError)
+	}
 	h := handler{service}
 	api := router.Group("/v1", authenticate(tokens))
 	api.GET("/products", h.products)
@@ -93,7 +98,7 @@ func respondError(c *gin.Context, err error) {
 	case errors.Is(err, entity.ErrKey):
 		fail(c, 409, "key_conflict", "相同幂等键只能用于同一笔下单请求")
 	case errors.Is(err, entity.ErrTransition):
-		fail(c, 409, "invalid_transition", "订单已确认或已取消，无法改变状态")
+		fail(c, 409, "invalid_transition", "当前订单状态不支持此操作")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(c.Request.Context().Err(), context.DeadlineExceeded):
 		fail(c, 504, "timeout", "处理超时，请使用原幂等键重试")
 	default:
