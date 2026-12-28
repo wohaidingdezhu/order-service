@@ -91,7 +91,7 @@ function App({
     [notice, say] = useState(""),
     [error, fail] = useState("");
   const [busy, lock] = useState(false),
-    [coupon, toggle] = useState(false),
+    [coupon, toggle] = useSaved("shiwu-coupon-" + user, false),
     [now, tick] = useState(Date.now());
   const [target, pick] = useState({ id: 0, action: "" });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -127,7 +127,7 @@ function App({
     refresh();
     window.addEventListener("hashchange", go);
     window.addEventListener("storage", refresh);
-    const timer = setInterval(() => tick(Date.now()), 1000);
+    const timer = setInterval(() => tick(Date.now()), 15000);
     const poll = setInterval(refresh, 15000);
     return () => {
       clearInterval(timer);
@@ -159,6 +159,7 @@ function App({
       say("已达到库存上限");
       return;
     }
+    if (total + delta * p.price_cents < 10000) toggle(false);
     setCart({ ...cart, [p.sku]: Math.max(0, n) });
   };
   const match = products.filter(
@@ -213,7 +214,14 @@ function App({
       location.hash = "orders";
       say("订单 #" + o.id + " · " + states[o.status]);
     } catch (e) {
-      say(e instanceof Error ? e.message : "请检查网络后重试");
+      say(
+        e instanceof TypeError ||
+          (e instanceof DOMException && e.name === "TimeoutError")
+          ? "网络中断，请核对订单。原样重试会沿用请求编号。"
+          : e instanceof Error
+            ? e.message
+            : "请检查网络后重试",
+      );
       await load();
     } finally {
       lock(false);

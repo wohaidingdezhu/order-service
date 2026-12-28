@@ -118,3 +118,28 @@ func TestExpireAndCancel(t *testing.T) {
 		})
 	}
 }
+
+// 验证教学页面中的例子。客户端不能改价，交换商品顺序重试不能多下一单。
+func TestCheckoutValidationAndReplay(t *testing.T) {
+	l := setup(t)
+	expect(t, l.checkout("", "", "first", basket), 401)
+	for _, invalid := range []string{
+		strings.Replace(basket, `"quantity":2`, `"quantity":2,"price":1`, 1),
+		strings.Replace(basket, "GO-MUG", "GO-BOOK", 1),
+		strings.Replace(basket, "SAVE10", "SAVE100", 1),
+		`{"items":[{"sku":"GO-MUG","quantity":1}],"coupon":"SAVE10"}`,
+	} {
+		expect(t, l.checkout("a", "", "first", invalid), 400)
+	}
+	l.reconcile(t, 10, 5, 0, 0)
+	original := expect(t, l.checkout("a", "", "first", basket), 201)
+	if _, err := l.db.Exec(t.Context(), "UPDATE products SET price_cents=price_cents+100"); err != nil {
+		t.Fatal(err)
+	}
+	reordered := `{"items":[{"sku":"GO-BOOK","quantity":1},{"sku":"GO-MUG","quantity":2}],"coupon":"SAVE10"}`
+	retry := expect(t, l.checkout("a", "", "first", reordered), 200)
+	if string(original) != string(retry) {
+		t.Fatalf("重试必须返回原价格快照 %s", retry)
+	}
+	l.reconcile(t, 9, 3, 2, 1)
+}
