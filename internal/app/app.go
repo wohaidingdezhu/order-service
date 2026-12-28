@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/infrastructure/catalog"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
 	"order-service/internal/usecase/checkout"
@@ -67,8 +68,15 @@ func Run(ctx context.Context, args []string) error {
 		addr = "127.0.0.1:18080"
 	}
 	gin.SetMode(gin.ReleaseMode)
-	service := order.New(persistent.New(db))
+	orders := persistent.New(db)
 	shop := shopdb.Store{DB: db}
+	if addr := os.Getenv("REDIS_ADDR"); addr != "" {
+		cache := catalog.New(orders, addr, os.Getenv("REDIS_PASSWORD"), "shiwu:products:v1")
+		defer cache.Close()
+		orders = cache
+		shop.Invalidate = cache.Invalidate
+	}
+	service := order.New(orders)
 	worker, stop := context.WithCancel(ctx)
 	finished := make(chan struct{})
 	go func() { defer close(finished); shop.Schedule(worker) }()

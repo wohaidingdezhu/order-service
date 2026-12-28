@@ -13,7 +13,11 @@ import (
 	"order-service/internal/entity"
 )
 
-type Store struct{ DB *pgxpool.Pool }
+type Store struct {
+	DB *pgxpool.Pool
+	// 由启动层注入，未启用缓存时保持为空。
+	Invalidate func(context.Context)
+}
 
 const cols = "id,items,coupon,total_cents,status,created_at,expires_at"
 
@@ -114,6 +118,9 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 	if err != nil {
 		return entity.Checkout{}, false, fmt.Errorf("checkout: %w", err)
 	}
+	if created && s.Invalidate != nil {
+		s.Invalidate(ctx)
+	}
 	return result, created, nil
 }
 
@@ -143,6 +150,7 @@ func record(ctx context.Context, tx pgx.Tx, o entity.Checkout) error {
 
 func (s Store) Change(ctx context.Context, user string, id int64, action string) (entity.Checkout, error) {
 	var o entity.Checkout
+	var stockChanged bool
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var err error
 		o, err = scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND id=$2 FOR UPDATE", user, id))
@@ -158,12 +166,16 @@ func (s Store) Change(ctx context.Context, user string, id int64, action string)
 		if err != nil || next == o.Status {
 			return err
 		}
+		stockChanged = next == "cancelled" || next == "expired" || next == "refunded"
 		o.Status = next
 		if _, err = tx.Exec(ctx, "UPDATE checkouts SET status=$1 WHERE id=$2", next, id); err != nil {
 			return err
 		}
 		return record(ctx, tx, o)
 	})
+	if err == nil && stockChanged && s.Invalidate != nil {
+		s.Invalidate(ctx)
+	}
 	return o, err
 }
 

@@ -81,6 +81,8 @@ createServer(async (req, res) => {
         signal: AbortSignal.timeout(8000),
       },
     );
+    const source = result.headers.get("X-Catalog-Source");
+    if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());
   } catch {
     send(

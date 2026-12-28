@@ -18,10 +18,8 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: Format, vet, race and build
         run: make check
-      - name: PostgreSQL integration
-        run: make integration
-      - name: RabbitMQ delivery and redelivery
-        run: make mq-test
-      - name: Stop test database
+      - name: PostgreSQL, RabbitMQ and Redis integration
+        run: make integration-all
+      - name: Stop test services
         if: always() && hashFiles('.env') != ''
         run: make compose-down

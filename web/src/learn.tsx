@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { CacheLab } from "./CacheLab";
 import { DeliveryLab } from "./DeliveryLab";
+
+declare const __LOCAL__: boolean;
 const steps = [
   [
     "变量定义",
@@ -216,6 +219,7 @@ export function Learn({
           </button>
         </div>
       </article>
+      <CacheLab local={__LOCAL__} />
       <DeliveryLab />
       <article className="lesson">
         <h2>Agent 实验 · 只读工具</h2>

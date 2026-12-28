@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 -include .env
--include $(wildcard .env.mq)
+-include $(wildcard .env.mq .env.cache)
+REDIS_PORT ?= 16389
+export REDIS_PASSWORD REDIS_PORT
 MQ_PORT ?= 15679
 export MQ_PORT MQ_PASSWORD
 export ALICE_TOKEN BOB_TOKEN HTTP_ADDR
@@ -10,6 +12,8 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make integration-all  联合验证 PostgreSQL、Redis 和 RabbitMQ'
+	@echo 'make dev-cache  使用 Redis 启动 API    make cache-test  缓存一致性测试'
 	@echo 'make worker  处理订单消息    make mq-test  真实队列测试'
 	@echo 'make dev  启动开发环境    make demo  体验下单和取消'
 	@echo 'make check  格式检查、静态检查、竞态测试和构建    make integration  数据库集成测试'
@@ -18,7 +22,7 @@ init:
 compose-up: init
 	docker compose up -d --wait db
 compose-down:
-	docker compose --profile mq down
+	docker compose --profile mq --profile cache down
 # 首次 init 后重新读取 .env。dev 仅连接当前 Compose 的本机数据库。
 dev: compose-up
 	$(MAKE) demo-db
@@ -74,3 +78,30 @@ mq-test: mq-up
 	$(MAKE) test-broker
 test-broker:
 	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_DATABASE_URL="$$DATABASE_URL" go test -race -count=1 -run '^TestRabbit' ./integration-test
+
+.PHONY: cache-up start-cache dev-cache start-cached-app cache-test test-cache
+.env.cache:
+	@umask 077; set -eC; secret=$$(openssl rand -hex 24); echo "REDIS_PASSWORD=$$secret" > .env.cache
+cache-up: init .env.cache
+	$(MAKE) start-cache
+start-cache:
+	@test -n "$$REDIS_PASSWORD"
+	docker compose up -d --wait db cache
+dev-cache: cache-up
+	$(MAKE) demo-db
+	$(MAKE) start-cached-app
+start-cached-app:
+	@REDIS_ADDR="127.0.0.1:$$REDIS_PORT" go run ./cmd/app
+cache-test: cache-up
+	$(MAKE) test-cache
+test-cache:
+	@TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" TEST_DATABASE_URL="$$DATABASE_URL" go test -race -count=1 -run '^TestRedis' ./integration-test
+
+# 同一轮 Go 测试生成完整的集成测试覆盖率。递归 make 重新加载首次生成的凭证。
+.PHONY: integration-all test-all-services
+integration-all: init .env.mq .env.cache
+	$(MAKE) test-all-services
+test-all-services:
+	@test -n "$$MQ_PASSWORD" && test -n "$$REDIS_PASSWORD"
+	docker compose up -d --wait db rabbit cache
+	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" $(MAKE) coverage

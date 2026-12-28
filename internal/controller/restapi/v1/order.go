@@ -18,7 +18,8 @@ func (h handler) products(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(200, items)
+	c.Header("X-Catalog-Source", items.Source)
+	c.JSON(200, items.Items)
 }
 
 // 从这里跟一次 POST /v1/orders。先读 JSON，再进入业务层，最后根据写入结果选择响应码。

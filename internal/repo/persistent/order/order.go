@@ -29,12 +29,13 @@ func scan(row pgx.Row) (entity.Order, error) {
 	return o, err
 }
 
-func (s *store) Products(ctx context.Context) ([]entity.Product, error) {
+func (s *store) Products(ctx context.Context) (repo.Catalog, error) {
 	rows, err := s.db.Query(ctx, "SELECT sku, name, price_cents, stock FROM products ORDER BY sku")
 	if err != nil {
-		return nil, fmt.Errorf("products: %w", err)
+		return repo.Catalog{}, fmt.Errorf("products: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Product])
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Product])
+	return repo.Catalog{Items: items, Source: "POSTGRES"}, err
 }
 
 func (s *store) Get(ctx context.Context, owner string, id int64) (entity.Order, error) {

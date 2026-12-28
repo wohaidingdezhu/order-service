@@ -7,8 +7,14 @@ import (
 	"order-service/internal/entity"
 )
 
+// Catalog 把数据来源交给 HTTP 层，页面响应体仍是商品数组。
+type Catalog struct {
+	Items  []entity.Product
+	Source string
+}
+
 type Orders interface {
-	Products(ctx context.Context) ([]entity.Product, error)
+	Products(ctx context.Context) (Catalog, error)
 	Reserve(ctx context.Context, owner, key string, input entity.Create) (order entity.Order, created bool, err error)
 	Get(ctx context.Context, owner string, id int64) (entity.Order, error)
 	List(ctx context.Context, owner string, before int64, limit int) ([]entity.Order, error)
