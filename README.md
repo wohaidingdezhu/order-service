@@ -2,9 +2,11 @@
 
 [打开商店](https://wohaidingdezhu.github.io/order-service/) · [学习地图](https://wohaidingdezhu.github.io/order-service/#learn) · [多商品源码导读](docs/checkout.md) · [技术路线](docs/roadmap.md)
 
-**在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。提交后从“我的订单”依次模拟支付、发货、收货、退货和退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
+**在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
-**本地联调**　使用 Node 22、Go 1.26+ 和 Docker Compose。在项目根目录运行 `make dev`，另开终端从项目根目录启动前端。
+**角色与会话**　[权限实验和 JWT 调用链](docs/access.md)覆盖买家隔离、商户发货和客服退款。直接调用 v2 接口时需先换取会话，v1 保留原有教学凭证。
+
+**本地联调**　建议使用 Node 24、Go 1.27 和 Docker Compose。在项目根目录运行 `make dev`，另开终端从项目根目录启动前端。
 
 ```bash
 cd web
@@ -12,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-打开 http://127.0.0.1:5177/ 。本地版的购物车保存在浏览器，订单经本机代理交给 Gin 和 PostgreSQL。代理只适用于本地教学，不能公开部署。前端修改后重启 npm run dev 重新构建。在 web 下执行 npm test 和 npm run build 可检查演示逻辑、TypeScript 与 Pages 构建。Go 测试见下文。
+打开 http://127.0.0.1:5177/ 。本地版的购物车保存在浏览器，订单经本机代理交给 Gin 和 PostgreSQL。代理只适用于本地教学，不能公开部署。前端修改后重启 npm run dev 重新构建。在 web 下执行 npm test 和 npm run build 可检查演示逻辑、TypeScript 与 Pages 构建。安装 Chrome 后运行 `npm run smoke` 检查手机和桌面业务流程，也可用 CHROME_PATH 指定 Chromium 可执行文件。主分支的 [Pages 发布](.github/workflows/pages.yml) 等待前端浏览器测试、Go 检查和联合测试全部成功。
 
 **商品缓存**　需要 Redis 时用 `make dev-cache` 启动 API。进入本机学习地图，点“读取本机接口”观察库存来源。[缓存实验](docs/cache.md) 演示并发查询、停机回退和慢查询写回。
 
@@ -35,7 +37,7 @@ cd order-service
 make dev
 ```
 
-看到“订单服务启动”后保持窗口打开。首次启动会生成本地 `.env`、启动独立的 PostgreSQL、建表并插入八种商品。再次启动会保留已有订单和库存。API 默认监听 `127.0.0.1:18080`，数据库只绑定本机 `15439` 端口。
+看到“订单服务启动”后保持窗口打开。首次启动会生成本地 `.env` 和 `.env.staff`、启动独立的 PostgreSQL、建表并插入八种商品。再次启动会保留已有订单和库存。API 默认监听 `127.0.0.1:18080`，数据库只绑定本机 `15439` 端口。
 
 **终端二**执行客户端演示。
 

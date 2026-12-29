@@ -53,15 +53,19 @@ func Run(ctx context.Context, args []string) error {
 	}
 	// 就绪检查还要确认业务表可读，防止空数据库被误判为可用。
 	ready := func(ctx context.Context) error {
-		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id, r.points FROM orders o, products p, checkouts c, order_receipts r LIMIT 0")
+		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id, r.points, e.actor_role FROM orders o, products p, checkouts c, order_receipts r, order_outbox e LIMIT 0")
 		return err
 	}
 	if err = ready(startup); err != nil {
 		return errors.New("订单表未就绪，请执行 make migrate-up")
 	}
-	a, b := os.Getenv("ALICE_TOKEN"), os.Getenv("BOB_TOKEN")
-	if len(a) < 32 || len(b) < 32 || a == b {
-		return errors.New("需要两个不同的演示令牌，每个至少 32 字节")
+	tokens := map[string]string{"alice": os.Getenv("ALICE_TOKEN"), "bob": os.Getenv("BOB_TOKEN"), "merchant": os.Getenv("MERCHANT_TOKEN"), "support": os.Getenv("SUPPORT_TOKEN")}
+	seen := make(map[string]bool)
+	for _, token := range tokens {
+		if len(token) < 32 || seen[token] {
+			return errors.New("需要四个独立的演示凭证，每个至少 32 字节，请运行 make dev")
+		}
+		seen[token] = true
 	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
@@ -81,7 +85,7 @@ func Run(ctx context.Context, args []string) error {
 	finished := make(chan struct{})
 	go func() { defer close(finished); shop.Schedule(worker) }()
 	defer func() { stop(); <-finished }()
-	router := v1.New(service, ready, map[string]string{"alice": a, "bob": b}, &checkout.Service{Repository: shop})
+	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop})
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)

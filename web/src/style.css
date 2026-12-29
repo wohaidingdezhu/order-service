@@ -903,3 +903,94 @@ pre {
     pointer-events: none;
   }
 }
+.workbench {
+  max-width: 800px;
+  margin: auto;
+}
+.workbench > p {
+  color: var(--light);
+  font-size: 14px;
+  line-height: 1.8;
+}
+.desk-switch {
+  display: flex;
+  background: #eaf0ed;
+  border-radius: 14px;
+  padding: 5px;
+  margin: 21px 0 12px;
+}
+.desk-switch a {
+  flex: 1;
+  text-align: center;
+  padding: 12px 4px;
+  font-size: 15px;
+  font-weight: 650;
+  border-radius: 10px;
+}
+.desk-switch [aria-current] {
+  background: var(--green);
+  color: white;
+}
+.desk-link,
+.desk-back,
+.desk-result a {
+  color: var(--green);
+  font-weight: 650;
+  font-size: 14px;
+}
+.desk-link,
+.desk-back {
+  background: #eaf4ee;
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+.desk-result {
+  background: #e7f4eb;
+  border-radius: 12px;
+  padding: 15px 18px;
+  margin-top: 18px;
+  line-height: 1.8;
+  font-size: 14px;
+}
+.desk-result a {
+  white-space: nowrap;
+}
+.workbench .empty {
+  font-size: 15px;
+  line-height: 1.9;
+}
+@media (min-width: 721px) and (max-width: 980px) {
+  nav {
+    gap: 20px;
+  }
+  .head {
+    gap: 22px;
+  }
+}
+@media (max-width: 420px) {
+  nav {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .desk-back {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .workbench .line > div {
+    width: 54px;
+  }
+  .workbench .line {
+    font-size: 14px;
+  }
+}
+.workbench .bottom strong {
+  width: auto;
+  flex: 1 0 auto;
+}
+.workbench .bottom {
+  align-items: center;
+  justify-content: space-between;
+}
+.lesson .tabs + .tabs {
+  margin-top: 10px;
+}

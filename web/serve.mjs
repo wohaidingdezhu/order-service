@@ -1,9 +1,14 @@
+import { sessionFor } from "./session.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 // 仅限本机演示。只代理约定路由，禁止浏览器跨站调用或指定任意上游主机。
 const config = Object.fromEntries(
-  (await readFile("../.env", "utf8"))
+  (
+    (await readFile("../.env", "utf8")) +
+    "\n" +
+    (await readFile("../.env.staff", "utf8"))
+  )
     .trim()
     .split(/\r?\n/)
     .map((line) => line.split("=")),
@@ -11,6 +16,13 @@ const config = Object.fromEntries(
 const host = "127.0.0.1:5177";
 if (!/^127\.0\.0\.1:\d+$/.test(config.HTTP_ADDR))
   throw Error("HTTP_ADDR 需要绑定到 127.0.0.1");
+const base = "http://" + config.HTTP_ADDR;
+const sessions = new Map(
+  ["alice", "bob", "merchant", "support"].map((user) => [
+    user,
+    sessionFor(base, config[user.toUpperCase() + "_TOKEN"]),
+  ]),
+);
 createServer(async (req, res) => {
   const send = (status, content, type = "application/json") => {
     res.writeHead(status, {
@@ -44,18 +56,13 @@ createServer(async (req, res) => {
       );
     }
     const user = req.headers["x-shop-user"];
-    const token =
-      user === "alice"
-        ? config.ALICE_TOKEN
-        : user === "bob"
-          ? config.BOB_TOKEN
-          : null;
+    const access = sessions.get(user);
     const allowed =
       req.method === "GET"
-        ? /^\/(v1\/products|v2\/orders)$/
+        ? /^\/(v1\/products|v2\/orders|v2\/tasks)$/
         : /^\/v2\/orders(\/\d+\/(cancel|pay|ship|receive|return|refund))?$/;
     if (
-      !token ||
+      !access ||
       !["GET", "POST"].includes(req.method) ||
       !allowed.test(pathname)
     )
@@ -65,22 +72,28 @@ createServer(async (req, res) => {
       body += chunk;
       if (body.length > 4096) return send(413, "{}");
     }
-    const headers = {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    };
+    const legacy = pathname === "/v1/products";
+    if (legacy && !["alice", "bob"].includes(user)) return send(403, "{}");
+    const token = legacy
+      ? config[user.toUpperCase() + "_TOKEN"]
+      : await access();
+    const headers = { "Content-Type": "application/json" };
     if (req.headers["idempotency-key"])
       headers["Idempotency-Key"] = req.headers["idempotency-key"];
-    const result = await fetch(
-      "http://" + config.HTTP_ADDR + pathname + search,
-      {
+    const forward = (value) =>
+      fetch(base + pathname + search, {
         method: req.method,
-        headers,
+        headers: { ...headers, Authorization: "Bearer " + value },
         body: body || undefined,
         redirect: "error",
         signal: AbortSignal.timeout(8000),
-      },
-    );
+      });
+    let result = await forward(token);
+    // 仅在认证层拒绝请求时重建会话。业务冲突、403 和网络超时不自动重发。
+    if (!legacy && result.status === 401) {
+      await result.body?.cancel();
+      result = await forward(await access(token));
+    }
     const source = result.headers.get("X-Catalog-Source");
     if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());

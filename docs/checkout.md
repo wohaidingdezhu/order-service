@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [React](../web/src/main.tsx) | 在用户点击提交订单时收集商品，保存一次购买的幂等键 | 购物车 → SKU 和数量列表、券码、请求编号 |
 | [本地代理](../web/serve.mjs) | 本机开发时转换演示身份，令牌只在 Node 进程中读取 | 账号 → Go 请求头。Pages 直接走 [浏览器模拟](../web/src/store.mjs) |
-| [Gin 中间件](../internal/controller/restapi/v1/router.go) | 请求进入时分配请求编号，校验身份，施加超时 | Bearer 凭证 → 上下文中的 owner |
+| [Gin 中间件](../internal/controller/restapi/v1/router.go) | 请求进入时分配请求编号，校验身份，施加超时 | Bearer 凭证 → 上下文中的 Actor |
 | [Controller](../internal/controller/restapi/v2/router.go) | 解析 JSON、限制请求体大小和未知字段 | HTTP → Basket，最后映射为 HTTP 响应 |
 | [UseCase](../internal/usecase/checkout/checkout.go) | 检查数量、SKU、券码和重复行，统一锁的获取顺序 | Basket → 已排序的商品行 |
 | [Repository](../internal/repo/persistent/checkout/checkout.go) | 建单时在事务中锁商品、取单价、计算金额；操作订单时先锁订单 | 读写数据库，返回 Checkout |
@@ -17,9 +17,11 @@
 
 ```bash
 source .env
+# v2 使用访问令牌，先用原始凭证换取。不要打印或分享响应。
+access=$(curl -fsS -X POST -H "Authorization: Bearer $ALICE_TOKEN" "http://$HTTP_ADDR/v2/session" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).access_token')
 key=$(openssl rand -hex 12)
 curl -i "http://$HTTP_ADDR/v2/orders" \
-  -H "Authorization: Bearer $ALICE_TOKEN" \
+  -H "Authorization: Bearer $access" \
   -H "Idempotency-Key: $key" \
   -H 'Content-Type: application/json' \
   -d '{"items":[{"sku":"GO-MUG","quantity":2},{"sku":"GO-BOOK","quantity":1}],"coupon":"SAVE10"}'
@@ -39,7 +41,7 @@ POST /v2/orders/{id}/{action} 不需要请求体。动作按以下顺序操作�
 | return | completed | returning | 无 |
 | refund | returning | refunded | 全部返还 |
 
-Go 进程每 10 秒扫描到期订单，支付也会在持锁后检查 15 分钟期限。Pages 在浏览器读取或操作时处理过期。超时后以响应中的 status 为准。支付、发货、售后均由用户自行模拟，仅支持整单退货，不涉及真实商户回调。
+Go 进程每 10 秒扫描到期订单，支付也会在持锁后检查 15 分钟期限。Pages 在浏览器读取或操作时处理过期。超时后以响应中的 status 为准。支付由买家模拟，发货和退款分别由[商户、客服](access.md)模拟，仅支持整单退货，不涉及真实商户回调。
 
 ## 对账
 

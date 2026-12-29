@@ -8,7 +8,7 @@ export const initial = () => ({
 });
 
 // 演示站只记录实际发生过的状态，不为升级前的历史订单补造事件。
-function record(db, order) {
+function record(db, order, role = "buyer") {
   db.nextEvent ??= 1;
   order.events ??= [];
   // 老版本的订单没有积分流水，退款只能扣回实际发放过的分数。
@@ -21,6 +21,7 @@ function record(db, order) {
   }
   order.events.push({
     event_id: db.nextEvent++,
+    actor_role: role,
     status: order.status,
     created_at: new Date().toISOString(),
     points,
@@ -49,11 +50,31 @@ export function transact(db, owner, path, body, key) {
   for (const o of db.orders) {
     if (o.status === "pending" && Date.parse(o.expires_at) <= Date.now()) {
       o.status = "expired";
-      record(db, o);
+      record(db, o, "scheduler");
       for (const line of o.items)
         db.products.find((p) => p.sku === line.sku).stock += line.quantity;
     }
   }
+  const staff = owner === "merchant" || owner === "support";
+  if (!staff && owner !== "alice" && owner !== "bob") throw Error("未知身份");
+  if (path === "/tasks") {
+    if (!staff) throw Error("当前角色无权查看待办");
+    const status = owner === "merchant" ? "paid" : "returning";
+    return {
+      items: db.orders
+        .filter((o) => o.status === status)
+        .slice(-20)
+        .reverse()
+        .map(({ id, items, total_cents, status }) => ({
+          id,
+          items,
+          total_cents,
+          status,
+        })),
+    };
+  }
+  if (staff && !path.startsWith("/orders/"))
+    throw Error("当前角色无权执行此操作");
   if (path === "/products") return db.products;
   if (path === "/orders") return db.orders.filter((x) => x.owner === owner);
   if (path === "/place") {
@@ -115,7 +136,13 @@ export function transact(db, owner, path, body, key) {
     return o;
   }
   const [, , id, action] = path.split("/");
-  const o = db.orders.find((x) => x.owner === owner && x.id === Number(id));
+  const required =
+    action === "ship" ? "merchant" : action === "refund" ? "support" : "buyer";
+  const role = staff ? owner : "buyer";
+  if (required !== role) throw Error("当前角色无权执行此操作");
+  const o = db.orders.find(
+    (x) => (staff || x.owner === owner) && x.id === Number(id),
+  );
   if (!o) throw Error("订单不存在");
   const [from, to] =
     {
@@ -126,20 +153,21 @@ export function transact(db, owner, path, body, key) {
       return: ["completed", "returning"],
       refund: ["returning", "refunded"],
     }[action] || [];
+  if (staff && o.status !== from && o.status !== to) throw Error("订单不存在");
   if (
     o.status === to ||
     o.status === "expired" ||
     (action === "pay" &&
       ["shipped", "completed", "returning", "refunded"].includes(o.status))
   )
-    return o;
+    return staff ? { id: o.id, status: o.status } : o;
   if (o.status !== from) throw Error("订单状态已变化，请刷新查看");
   if (["cancel", "refund"].includes(action))
     for (const x of o.items)
       db.products.find((p) => p.sku === x.sku).stock += x.quantity;
   o.status = to;
-  record(db, o);
-  return o;
+  record(db, o, role);
+  return staff ? { id: o.id, status: o.status } : o;
 }
 
 export async function demo(owner, path, body, key) {
@@ -158,7 +186,7 @@ export async function demo(owner, path, body, key) {
 // 本地开发服务器为允许的请求附加令牌，React 无法读取 .env。
 export async function api(owner, path, body, key) {
   const place = path === "/place";
-  const read = path === "/products" || path === "/orders";
+  const read = path === "/products" || path === "/orders" || path === "/tasks";
   const fetchPage = async (suffix) => {
     const response = await fetch(
       (path === "/products" ? "/v1" : "/v2") +

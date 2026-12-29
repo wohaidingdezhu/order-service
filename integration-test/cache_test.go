@@ -58,7 +58,8 @@ func withCache(t *testing.T, addr string, delay bool) (lab, *counted, *catalog.C
 	cache := catalog.New(source, addr, os.Getenv("REDIS_PASSWORD"), "test:"+rand.Text())
 	t.Cleanup(func() { cache.Close() })
 	store := shopdb.Store{DB: l.db, Invalidate: cache.Invalidate}
-	l.router = v1.New(order.New(cache), l.db.Ping, map[string]string{"alice": "a"}, &checkout.Service{Repository: store})
+	l.router = v1.New(order.New(cache), l.db.Ping, accounts, &checkout.Service{Repository: store})
+	l.login(t)
 	return l, source, cache, store
 }
 
@@ -105,7 +106,7 @@ func TestRedisConcurrentReadAndInvalidation(t *testing.T) {
 	expect(t, l.checkout("a", "", "basket", basket), 200)
 	checkStock(t, l, "HIT", 9)
 	for _, act := range []string{"pay", "ship", "receive", "return", "refund"} {
-		expect(t, l.checkout("a", fmt.Sprintf("/%d/%s", o.ID, act), "", ""), 200)
+		expect(t, l.checkout(operator(act), fmt.Sprintf("/%d/%s", o.ID, act), "", ""), 200)
 	}
 	checkStock(t, l, "MISS", 10)
 	expect(t, l.checkout("a", "", "late", basket), 201)

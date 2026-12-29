@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AccessLab } from "./AccessLab";
 import { CacheLab } from "./CacheLab";
 import { DeliveryLab } from "./DeliveryLab";
 
@@ -14,9 +15,9 @@ const steps = [
   [
     "中间件",
     "浏览器带着请求访问接口。中间件先核验身份，再把用户标识交给下一步。",
-    '// 从已经通过认证的上下文获取用户\nowner := c.GetString("owner")',
+    '// 从已经通过认证的上下文获取用户\nactor := c.MustGet("actor").(entity.Actor)',
     "不能直接把请求体中的用户名当作已登录身份。",
-    "controller/restapi/v1/router.go",
+    "controller/restapi/v1/session.go",
   ],
   [
     "Controller",
@@ -219,6 +220,7 @@ export function Learn({
           </button>
         </div>
       </article>
+      <AccessLab />
       <CacheLab local={__LOCAL__} />
       <DeliveryLab />
       <article className="lesson">

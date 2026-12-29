@@ -10,6 +10,8 @@ const order = {
   ],
   coupon: "SAVE10",
 };
+const operator = (action) =>
+  action === "ship" ? "merchant" : action === "refund" ? "support" : "alice";
 const place = (db, body = order) =>
   transact(db, "alice", "/place", body, "test");
 test("商品数据与 SQL 种子一致", async () => {
@@ -58,7 +60,7 @@ test("多商品整单回滚、优惠券与幂等", () => {
     "refund",
     "refund",
   ])
-    transact(db, "alice", "/orders/1/" + action);
+    transact(db, operator(action), "/orders/1/" + action);
   assert.equal(o.status, "refunded");
   assert.deepEqual(db.products, initial().products);
 });
@@ -77,14 +79,14 @@ test("订单记录只跟随状态改变，重试不会多发积分", () => {
   const db = initial(),
     o = place(db);
   for (const action of ["pay", "ship", "receive", "receive", "pay"])
-    transact(db, "alice", "/orders/1/" + action);
+    transact(db, operator(action), "/orders/1/" + action);
   assert.deepEqual(
     o.events.map((e) => e.status),
     ["pending", "paid", "shipped", "completed"],
   );
   assert.equal(o.events.at(-1).points, 108);
   for (const action of ["return", "refund", "refund"])
-    transact(db, "alice", "/orders/1/" + action);
+    transact(db, operator(action), "/orders/1/" + action);
   assert.equal(o.events.length, 6);
   assert.equal(
     o.events.reduce((n, e) => n + e.points, 0),
@@ -114,10 +116,33 @@ test("旧订单没有发放积分，升级后退款也不扣分", () => {
   o.status = "completed";
   delete o.events;
   for (const action of ["return", "refund", "refund"])
-    transact(db, "alice", "/orders/1/" + action);
+    transact(db, operator(action), "/orders/1/" + action);
   assert.deepEqual(
     o.events.map((e) => e.points),
     [0, 0],
   );
   assert.deepEqual(db.products, initial().products);
+});
+
+test("买家不能自行发货或退款，工作台只返回职责内的任务", () => {
+  const db = initial(),
+    o = place(db);
+  transact(db, "alice", "/orders/1/pay");
+  assert.throws(() => transact(db, "alice", "/orders/1/ship"), /无权/);
+  assert.throws(() => transact(db, "support", "/orders/1/ship"), /无权/);
+  assert.throws(() => transact(db, "merchant", "/orders"), /无权/);
+  assert.throws(() => transact(db, "alice", "/tasks"), /无权/);
+  const list = transact(db, "merchant", "/tasks").items;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].owner, undefined);
+  assert.equal(transact(db, "support", "/tasks").items.length, 0);
+  for (const a of ["ship", "receive", "return"])
+    transact(db, operator(a), "/orders/1/" + a);
+  assert.throws(() => transact(db, "alice", "/orders/1/refund"), /无权/);
+  assert.equal(transact(db, "support", "/tasks").items.length, 1);
+  transact(db, "support", "/orders/1/refund");
+  assert.deepEqual(
+    o.events.map((e) => e.actor_role),
+    ["buyer", "buyer", "merchant", "buyer", "buyer", "support"],
+  );
 });

@@ -42,7 +42,7 @@ func (s Store) List(ctx context.Context, user string, before int64, status strin
    SELECT status,count(*) AS n FROM checkouts WHERE owner_id=$1 GROUP BY status
  ), rows AS (
    SELECT s.*, COALESCE((
-     SELECT jsonb_agg(jsonb_build_object('event_id',o.event_id,'status',o.status,
+     SELECT jsonb_agg(jsonb_build_object('event_id',o.event_id,'status',o.status,'actor_role',o.actor_role,
        'created_at',o.created_at,'sent_at',o.sent_at,'attempts',o.attempts,
        'received_at',r.received_at,'points',coalesce(r.points,0)) ORDER BY o.event_id)
      FROM order_outbox o LEFT JOIN order_receipts r USING(event_id)
@@ -113,7 +113,7 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 			return err
 		}
 		created = true
-		return record(ctx, tx, result)
+		return record(ctx, tx, result, entity.Buyer)
 	})
 	if err != nil {
 		return entity.Checkout{}, false, fmt.Errorf("checkout: %w", err)
@@ -124,7 +124,7 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 	return result, created, nil
 }
 
-func record(ctx context.Context, tx pgx.Tx, o entity.Checkout) error {
+func record(ctx context.Context, tx pgx.Tx, o entity.Checkout, actor entity.Role) error {
 	// 支付时已经预扣过，只有下单、关闭、退款动作会改变库存。
 	if o.Status == "pending" || o.Status == "expired" || o.Status == "cancelled" || o.Status == "refunded" {
 		for _, line := range o.Items {
@@ -144,16 +144,34 @@ func record(ctx context.Context, tx pgx.Tx, o entity.Checkout) error {
 			}
 		}
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO order_outbox(checkout_id,status) VALUES($1,$2)", o.ID, o.Status)
+	_, err := tx.Exec(ctx, "INSERT INTO order_outbox(checkout_id,status,actor_role) VALUES($1,$2,$3)", o.ID, o.Status, actor)
 	return err
 }
 
-func (s Store) Change(ctx context.Context, user string, id int64, action string) (entity.Checkout, error) {
+func (s Store) PendingTasks(ctx context.Context, status string) ([]entity.Task, error) {
+	rows, err := s.DB.Query(ctx, `SELECT id,items,total_cents,status FROM checkouts
+        WHERE status IN ('paid','returning') AND status=$1 ORDER BY id LIMIT 20`, status)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Task])
+}
+
+func (s Store) Change(ctx context.Context, actor entity.Actor, id int64, action string) (entity.Checkout, error) {
+	if !actor.Allows(action) {
+		return entity.Checkout{}, entity.ErrForbidden
+	}
 	var o entity.Checkout
 	var stockChanged bool
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var err error
-		o, err = scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND id=$2 FOR UPDATE", user, id))
+		// 买家必须匹配订单归属。员工只可访问待处理状态与刚完成状态，后者用于幂等重试。
+		if status := actor.TaskStatus(); status != "" {
+			final := map[string]string{"paid": "shipped", "returning": "refunded"}[status]
+			o, err = scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE id=$1 AND status IN ($2,$3) FOR UPDATE", id, status, final))
+		} else {
+			o, err = scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND id=$2 FOR UPDATE", actor.ID, id))
+		}
 		if err != nil {
 			return err
 		}
@@ -171,7 +189,11 @@ func (s Store) Change(ctx context.Context, user string, id int64, action string)
 		if _, err = tx.Exec(ctx, "UPDATE checkouts SET status=$1 WHERE id=$2", next, id); err != nil {
 			return err
 		}
-		return record(ctx, tx, o)
+		role := actor.Role
+		if next == "expired" {
+			role = entity.Scheduler
+		}
+		return record(ctx, tx, o, role)
 	})
 	if err == nil && stockChanged && s.Invalidate != nil {
 		s.Invalidate(ctx)
@@ -194,7 +216,7 @@ func (s Store) Expire(ctx context.Context) error {
 		return err
 	}
 	for _, t := range tasks {
-		if _, err = s.Change(ctx, t.Owner, t.ID, "expire"); err != nil && !errors.Is(err, entity.ErrTransition) {
+		if _, err = s.Change(ctx, entity.Actor{ID: t.Owner, Role: entity.Scheduler}, t.ID, "expire"); err != nil && !errors.Is(err, entity.ErrTransition) {
 			return err
 		}
 	}

@@ -22,7 +22,7 @@ func complete(t *testing.T, l lab) int64 {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"pay", "ship", "receive"} {
-		expect(t, l.checkout("a", fmt.Sprintf("/%d/%s", order.ID, action), "", ""), 200)
+		expect(t, l.checkout(operator(action), fmt.Sprintf("/%d/%s", order.ID, action), "", ""), 200)
 	}
 	return order.ID
 }
@@ -144,7 +144,7 @@ func TestRabbitDelivery(t *testing.T) {
 	consume(third)
 	check(4, 108)
 	for _, action := range []string{"return", "refund"} {
-		expect(t, l.checkout("a", fmt.Sprintf("/%d/%s", id, action), "", ""), 200)
+		expect(t, l.checkout(operator(action), fmt.Sprintf("/%d/%s", id, action), "", ""), 200)
 		relay()
 		consume(take(t, in, q))
 	}

@@ -29,6 +29,7 @@ import (
 type lab struct {
 	db     *pgxpool.Pool
 	router http.Handler
+	access map[string]string
 }
 
 func setup(t *testing.T) lab {
@@ -66,8 +67,10 @@ func setup(t *testing.T) lab {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.TestMode)
-	handler := v1.New(order.New(persistent.New(db)), db.Ping, map[string]string{"alice": "a", "bob": "b"}, &checkout.Service{Repository: shopdb.Store{DB: db}})
-	return lab{db, handler}
+	handler := v1.New(order.New(persistent.New(db)), db.Ping, accounts, &checkout.Service{Repository: shopdb.Store{DB: db}})
+	l := lab{db: db, router: handler}
+	l.login(t)
+	return l
 }
 
 const buy = `{"sku":"GO-BOOK","quantity":1}`

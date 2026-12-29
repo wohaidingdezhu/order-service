@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
 -include .env
--include $(wildcard .env.mq .env.cache)
+-include $(wildcard .env.mq .env.cache .env.staff)
 REDIS_PORT ?= 16389
 export REDIS_PASSWORD REDIS_PORT
 MQ_PORT ?= 15679
 export MQ_PORT MQ_PASSWORD
-export ALICE_TOKEN BOB_TOKEN HTTP_ADDR
+export ALICE_TOKEN BOB_TOKEN HTTP_ADDR MERCHANT_TOKEN SUPPORT_TOKEN
 DB_PORT ?= 15439
 override DATABASE_URL := postgres://orders:$(POSTGRES_PASSWORD)@127.0.0.1:$(DB_PORT)/orders?sslmode=disable
 export DATABASE_URL
@@ -17,7 +17,9 @@ help:
 	@echo 'make worker  处理订单消息    make mq-test  真实队列测试'
 	@echo 'make dev  启动开发环境    make demo  体验下单和取消'
 	@echo 'make check  格式检查、静态检查、竞态测试和构建    make integration  数据库集成测试'
-init:
+.env.staff:
+	@umask 077; set -eC; shop=$$(openssl rand -hex 32); agent=$$(openssl rand -hex 32); printf 'MERCHANT_TOKEN=%s\nSUPPORT_TOKEN=%s\n' "$$shop" "$$agent" > .env.staff
+init: .env.staff
 	@sh scripts/init.sh
 compose-up: init
 	docker compose up -d --wait db

@@ -12,17 +12,21 @@ import (
 
 type Repository interface {
 	Create(context.Context, string, string, entity.Basket) (entity.Checkout, bool, error)
-	Change(context.Context, string, int64, string) (entity.Checkout, error)
+	PendingTasks(context.Context, string) ([]entity.Task, error)
+	Change(context.Context, entity.Actor, int64, string) (entity.Checkout, error)
 	List(context.Context, string, int64, string, int) (entity.CheckoutPage, error)
 }
 
-type Service struct{ Repository }
+type Service struct{ Repository Repository }
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 var skuPattern = regexp.MustCompile(`^[A-Z0-9-]{1,32}$`)
 
-func (s Service) Place(ctx context.Context, user, key string, b entity.Basket) (entity.Checkout, bool, error) {
-	if user == "" || !keyPattern.MatchString(key) || len(b.Items) == 0 || len(b.Items) > 20 || (b.Coupon != "" && b.Coupon != "SAVE10") {
+func (s Service) Place(ctx context.Context, actor entity.Actor, key string, b entity.Basket) (entity.Checkout, bool, error) {
+	if !actor.Allows("place") {
+		return entity.Checkout{}, false, entity.ErrForbidden
+	}
+	if !keyPattern.MatchString(key) || len(b.Items) == 0 || len(b.Items) > 20 || (b.Coupon != "" && b.Coupon != "SAVE10") {
 		return entity.Checkout{}, false, entity.ErrInvalid
 	}
 	// 统一按 SKU 排序，避免甲先锁 A 再锁 B、乙先锁 B 再锁 A。
@@ -32,18 +36,37 @@ func (s Service) Place(ctx context.Context, user, key string, b entity.Basket) (
 			return entity.Checkout{}, false, entity.ErrInvalid
 		}
 	}
-	return s.Create(ctx, user, key, b)
+	return s.Repository.Create(ctx, actor.ID, key, b)
 }
 
 // Page 的筛选范围只影响订单列表。标签上的数量始终统计当前用户全部订单。
-func (s Service) Page(ctx context.Context, user string, before int64, status string, limit int) (entity.CheckoutPage, error) {
-	if user == "" || before < 0 || limit < 1 || limit > 50 {
+func (s Service) Page(ctx context.Context, actor entity.Actor, before int64, status string, limit int) (entity.CheckoutPage, error) {
+	if !actor.Allows("list") {
+		return entity.CheckoutPage{}, entity.ErrForbidden
+	}
+	if before < 0 || limit < 1 || limit > 50 {
 		return entity.CheckoutPage{}, entity.ErrInvalid
 	}
 	switch status {
 	case "", "pending", "paid", "shipped", "completed", "expired", "cancelled", "returning", "refunded":
-		return s.List(ctx, user, before, status, limit)
+		return s.Repository.List(ctx, actor.ID, before, status, limit)
 	default:
 		return entity.CheckoutPage{}, entity.ErrInvalid
 	}
+}
+
+// Apply 在查库前检查角色，防止越权请求利用不同的状态码猜测订单是否存在。
+func (s Service) Apply(ctx context.Context, actor entity.Actor, id int64, action string) (entity.Checkout, error) {
+	if !actor.Allows(action) {
+		return entity.Checkout{}, entity.ErrForbidden
+	}
+	return s.Repository.Change(ctx, actor, id, action)
+}
+
+func (s Service) Tasks(ctx context.Context, actor entity.Actor) ([]entity.Task, error) {
+	status := actor.TaskStatus()
+	if status == "" {
+		return nil, entity.ErrForbidden
+	}
+	return s.Repository.PendingTasks(ctx, status)
 }

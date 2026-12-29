@@ -4,7 +4,6 @@ package v1
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -20,7 +19,7 @@ import (
 
 type handler struct{ service *order.Service }
 
-// New 接受由启动层验证过的两枚演示令牌。请求体不能指定或更改用户身份。
+// New 接受由启动层验证过的演示凭证。请求体不能指定或更改用户身份。
 func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service) http.Handler {
 	router := gin.New()
 	router.Use(observe, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
@@ -36,7 +35,7 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 		c.JSON(200, gin.H{"status": "ready"})
 	})
 	if shop != nil {
-		v2.Register(router.Group("/v2", authenticate(tokens)), *shop, respondError)
+		v2.Register(registerSessions(router, tokens), *shop, respondError)
 	}
 	h := handler{service}
 	api := router.Group("/v1", authenticate(tokens))
@@ -52,15 +51,16 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 
 func authenticate(tokens map[string]string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		header := c.GetHeader("Authorization")
-		for owner, token := range tokens {
-			if token != "" && subtle.ConstantTimeCompare([]byte(header), []byte("Bearer "+token)) == 1 {
-				c.Set("owner", owner)
-				return
-			}
+		actor, ok := credential(c, tokens)
+		if !ok {
+			unauthorized(c)
+			return
 		}
-		c.Header("WWW-Authenticate", "Bearer")
-		fail(c, 401, "unauthorized", "请提供有效的访问令牌")
+		if actor.Role != entity.Buyer {
+			respondError(c, entity.ErrForbidden)
+			return
+		}
+		c.Set("owner", actor.ID)
 	}
 }
 
@@ -87,6 +87,8 @@ func fail(c *gin.Context, status int, code, message string) {
 // 用 errors.Is 识别被多层 fmt.Errorf 包装的业务错误，不把 SQL 细节返回给客户端。
 func respondError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, entity.ErrForbidden):
+		fail(c, 403, "forbidden", "当前角色无权执行此操作")
 	case errors.Is(err, entity.ErrInvalid):
 		fail(c, 400, "invalid_input", "请检查订单号、商品编号、数量、分页参数或幂等键")
 	case errors.Is(err, entity.ErrProduct):

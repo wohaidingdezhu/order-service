@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Art, Scene, Icon } from "./art";
 import { catalog, meta } from "./catalog.mjs";
 import { api, demo } from "./store.mjs";
+import { Workbench } from "./Workbench";
 import { Learn } from "./learn";
 import "./style.css";
 
@@ -15,6 +16,7 @@ type Product = {
 };
 type Line = { sku: string; quantity: number; unit_price_cents: number };
 type Delivery = {
+  actor_role?: string;
   event_id: number;
   status: string;
   created_at: string;
@@ -49,23 +51,29 @@ const states: Record<string, string> = {
 };
 const actions: Record<string, string> = {
   pay: "模拟支付",
-  ship: "模拟发货",
+
   receive: "确认收货",
   return: "申请退货",
-  refund: "模拟退款",
+
   cancel: "取消订单",
 };
 const flow: Record<string, string[]> = {
   pending: ["cancel", "pay"],
-  paid: ["ship"],
+
   shipped: ["receive"],
   completed: ["return"],
-  returning: ["refund"],
 };
 const pages: Record<string, string> = {
   shop: "商品选购",
   orders: "我的订单",
+  merchant: "工作台",
   learn: "学习地图",
+};
+const roles: Record<string, string> = {
+  buyer: "买家",
+  merchant: "商户",
+  support: "客服",
+  scheduler: "系统",
 };
 const groups = ["全部商品", "生活好物", "数码配件", "文具图书", "我的收藏"];
 function useSaved<T>(key: string, initial: T) {
@@ -111,7 +119,11 @@ function Events({ events }: { events: Delivery[] }) {
         {events.map((e) => (
           <li key={e.event_id}>
             <div>
-              <b>{states[e.status]}</b> <small>事件 #{e.event_id}</small>
+              <b>{states[e.status]}</b>{" "}
+              <small>
+                事件 #{e.event_id}
+                {e.actor_role && " · " + roles[e.actor_role]}
+              </small>
             </div>
             <div>
               <small>{new Date(e.created_at).toLocaleString("zh-CN")}</small>
@@ -148,6 +160,7 @@ function App({
   switchUser: (s: string) => void;
 }) {
   const [page, setPage] = useState(location.hash.slice(1) || "shop");
+  const desk = page === "merchant" || page === "support";
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useSaved<Cart>("shiwu-basket-" + user, {});
@@ -211,15 +224,19 @@ function App({
   useEffect(() => {
     const navigate = () => {
       const route = location.hash.slice(1);
-      setPage(Object.hasOwn(pages, route) ? route : "shop");
+      setPage(
+        Object.hasOwn(pages, route) || route === "support" ? route : "shop",
+      );
       changeFilter("");
       open("");
+      if (route === "merchant" || route === "support") say("");
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
   useEffect(() => {
+    if (desk) return;
     const refresh = () => {
       if (document.hidden) return;
       tick(Date.now());
@@ -349,7 +366,9 @@ function App({
               <a
                 key={id}
                 href={"#" + id}
-                className={page === id ? "active" : ""}
+                className={
+                  page === id || (desk && id === "merchant") ? "active" : ""
+                }
               >
                 {title}
               </a>
@@ -357,31 +376,42 @@ function App({
           </nav>
           <div className="tools">
             <span className="mode">{__LOCAL__ ? "本地服务" : "演示模式"}</span>
-            <button
-              className="cartBtn"
-              aria-label={"购物车 " + count + " 件"}
-              onClick={() => open("cart")}
-            >
-              <Icon name="cart" size={23} />
-              {count > 0 && <b>{count}</b>}
-            </button>
-            <button
-              className="avatar"
-              aria-label="切换账号"
-              onClick={() => open("user")}
-            >
-              {user[0].toUpperCase()}
-            </button>
+            {desk ? (
+              <a className="desk-back" href="#orders">
+                返回买家
+              </a>
+            ) : (
+              <>
+                {" "}
+                <button
+                  className="cartBtn"
+                  aria-label={"购物车 " + count + " 件"}
+                  onClick={() => open("cart")}
+                >
+                  <Icon name="cart" size={23} />
+                  {count > 0 && <b>{count}</b>}
+                </button>
+                <button
+                  className="avatar"
+                  aria-label="切换账号"
+                  onClick={() => open("user")}
+                >
+                  {user[0].toUpperCase()}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
       <main className="wrap">
-        {error && (
+        {!desk && error && (
           <p role="alert">
             {error} <button onClick={load}>重新加载</button>
           </p>
         )}
-        {page === "learn" ? (
+        {desk ? (
+          <Workbench key={page} role={page} />
+        ) : page === "learn" ? (
           <Learn products={products} pending={counts.pending || 0} />
         ) : page === "orders" ? (
           <>
@@ -435,6 +465,16 @@ function App({
                         )}{" "}
                         分钟内支付
                       </small>
+                    )}
+                    {o.status === "paid" && (
+                      <a className="desk-link" href="#merchant">
+                        去商户发货 →
+                      </a>
+                    )}
+                    {o.status === "returning" && (
+                      <a className="desk-link" href="#support">
+                        去客服退款 →
+                      </a>
                     )}
                     {flow[o.status]?.map((action) => (
                       <button
@@ -704,9 +744,7 @@ function App({
             <p>
               {target.action === "cancel"
                 ? "取消后会释放库存，订单不能恢复。"
-                : target.action === "refund"
-                  ? "模拟商家验收退货，原路退款并回补库存。"
-                  : "仅模拟业务流程，不产生真实交易。"}
+                : "仅模拟业务流程，不产生真实交易。"}
             </p>
             <button className="primary" onClick={submit} disabled={busy}>
               确定{actions[target.action]}

@@ -19,7 +19,7 @@ func (l lab) checkout(user, path, key, body string) *httptest.ResponseRecorder {
 		method = "GET"
 	}
 	r := httptest.NewRequest(method, "/v2/orders"+path, strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+user)
+	r.Header.Set("Authorization", "Bearer "+l.access[user])
 	r.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		r.Header.Set("Idempotency-Key", key)
@@ -67,13 +67,13 @@ func TestConcurrentBasket(t *testing.T) {
 	path := fmt.Sprintf("/%d/", o.ID)
 	expect(t, l.checkout("b", path+"pay", "", ""), 404)
 	expect(t, l.checkout("a", "", "k", strings.Replace(basket, "SAVE10", "", 1)), 409)
-	expect(t, l.checkout("a", path+"ship", "", ""), 409)
+	expect(t, l.checkout("a", path+"ship", "", ""), 403)
 	for _, w := range burst(8, func(int) *httptest.ResponseRecorder { return l.checkout("a", path+"pay", "", "") }) {
 		expect(t, w, 200)
 	}
 	l.reconcile(t, 9, 3, 2, 2)
 	for _, action := range []string{"ship", "pay", "receive", "return", "refund", "refund"} {
-		expect(t, l.checkout("a", path+action, "", ""), 200)
+		expect(t, l.checkout(operator(action), path+action, "", ""), 200)
 	}
 	l.reconcile(t, 10, 5, 4, 6)
 	if !strings.Contains(string(expect(t, l.checkout("a", "", "", ""), 200)), `"status":"refunded"`) {
