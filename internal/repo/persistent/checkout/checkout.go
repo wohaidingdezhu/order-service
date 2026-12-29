@@ -201,20 +201,24 @@ func (s Store) Change(ctx context.Context, actor entity.Actor, id int64, action 
 			return err
 		}
 		stockChanged = next == "cancelled" || next == "expired" || next == "refunded"
-		o.Status = next
-		if _, err = tx.Exec(ctx, "UPDATE checkouts SET status=$1 WHERE id=$2", next, id); err != nil {
-			return err
-		}
-		role := actor.Role
-		if next == "expired" {
-			role = entity.Scheduler
-		}
-		return record(ctx, tx, o, role)
+		return transition(ctx, tx, &o, next, actor.Role)
 	})
 	if err == nil && stockChanged && s.Invalidate != nil {
 		s.Invalidate(ctx)
 	}
 	return o, err
+}
+
+// transition 共用订单写入路径，调用方已锁定订单并通过 Next 校验。
+func transition(ctx context.Context, tx pgx.Tx, o *entity.Checkout, next string, role entity.Role) error {
+	o.Status = next
+	if _, err := tx.Exec(ctx, "UPDATE checkouts SET status=$1 WHERE id=$2", next, o.ID); err != nil {
+		return err
+	}
+	if next == "expired" {
+		role = entity.Scheduler
+	}
+	return record(ctx, tx, *o, role)
 }
 
 // Expire 只扫描已到期记录。实际更新仍经过 Change 的行锁和状态校验。

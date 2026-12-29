@@ -1,3 +1,4 @@
+import { workflow } from "./workflow.mjs";
 import { catalog } from "./catalog.mjs";
 
 export const storageKey = "shiwu-store-v1";
@@ -57,6 +58,10 @@ export function transact(db, owner, path, body, key) {
   }
   const staff = owner === "merchant" || owner === "support";
   if (!staff && owner !== "alice" && owner !== "bob") throw Error("未知身份");
+  if (path.startsWith("/agent/runs"))
+    return workflow(db, owner, path, body, (next) =>
+      transact(db, owner, next, null, ""),
+    );
   if (path === "/tasks") {
     if (!staff) throw Error("当前角色无权查看待办");
     const status = owner === "merchant" ? "paid" : "returning";
@@ -202,7 +207,12 @@ export async function demo(owner, path, body, key) {
 // 本地开发服务器为允许的请求附加令牌，React 无法读取 .env。
 export async function api(owner, path, body, key) {
   const place = path === "/place";
-  const read = path === "/products" || path === "/orders" || path === "/tasks";
+  const agent = path.startsWith("/agent/runs");
+  const read =
+    (agent && !body) ||
+    path === "/products" ||
+    path === "/orders" ||
+    path === "/tasks";
   const fetchPage = async (suffix) => {
     const response = await fetch(
       (path === "/products" ? "/v1" : "/v2") +
@@ -212,12 +222,13 @@ export async function api(owner, path, body, key) {
         method: read ? "GET" : "POST",
         headers: {
           "X-Shop-User": owner,
+          ...(agent ? { "Content-Type": "application/json" } : {}),
           ...(place
             ? { "Idempotency-Key": key, "Content-Type": "application/json" }
             : {}),
         },
-        body: place ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(10000),
+        body: place || (agent && !read) ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(agent ? 20000 : 10000),
       },
     );
     const data = await response.json();

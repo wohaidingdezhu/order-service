@@ -144,6 +144,26 @@ try {
     await click("刷新令牌");
     await page.getByText("200 · 允许处理").waitFor();
     await fits();
+    // 演示账号 Bob 没有历史订单，直接从新任务验证两次刷新、拒绝越权与审批。
+    await page.goto(base + "#agent");
+    await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
+    await click("单步执行");
+    await page.getByText(/已保存 1 .*3 步/).waitFor();
+    await page.reload();
+    await page.getByText("查看工具选择与检查点").click();
+    await page.getByText(/检查点 1 · 继续时/).waitFor();
+    await click("继续运行");
+    await page.getByText("请审批 · 取消订单").waitFor();
+    await page.reload();
+    await page.getByText("请审批 · 取消订单").waitFor();
+    assert.equal(await page.locator(".run-panel li").count(), 3);
+    await click("核对并批准");
+    await fits();
+    await click("返回核对");
+    await click("核对并批准");
+    await click("批准并取消订单");
+    await page.getByText("订单已取消，库存已回补。").waitFor();
+    await fits();
     // 当前浏览器上下文只属于本次测试，用 25 笔合成待办覆盖首屏之外的单号。
     await page.evaluate(() => {
       const key = "shiwu-store-v1";

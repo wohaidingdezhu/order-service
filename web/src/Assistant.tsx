@@ -205,6 +205,9 @@ export function Assistant({ user }: { user: string }) {
     <article className="lesson assistant">
       <div className="row">
         <h2>订单助手</h2>
+        <a className="desk-link" href="#agent">
+          Agent 任务 →
+        </a>
         <span className="agent-mode">
           {__LOCAL__ ? "本机 SSE" : "浏览器模拟"}
         </span>

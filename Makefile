@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make agent-test  真实 Qwen 工具选择、恢复与人工审批测试'
 	@echo 'make dev-guide  启动向量检索与订单 API    make guide-test  对比三种检索方式'
 	@echo 'make dev-ai   启动本机模型和 API，首次需要下载模型镜像与权重'
 	@echo 'make integration-all  联合验证 PostgreSQL、Redis 和 RabbitMQ'
@@ -111,7 +112,7 @@ test-all-services:
 	docker compose up -d --wait db rabbit cache
 	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" $(MAKE) coverage
 
-# 模型只用于公开帮助资料的排序，普通开发和 CI 无需下载模型。
+# 本机模型用于资料排序和只读工具选择，普通开发和 CI 无需下载模型。
 .PHONY: model-up dev-ai model-test
 model-up: init
 	docker compose up -d --wait model
@@ -139,3 +140,9 @@ guide-test: guide-up
 .PHONY: evaluate-guide
 evaluate-guide:
 	TEST_GUIDE=1 go test -count=1 -v ./internal/usecase/assistant -run TestLocalRetrieval
+
+.PHONY: agent-test check-agent
+agent-test: model-up compose-up
+	$(MAKE) check-agent
+check-agent:
+	@TEST_DATABASE_URL="$$DATABASE_URL" TEST_AGENT_MODEL=1 go test -count=1 -v ./integration-test -run '^TestAgentModel$$'

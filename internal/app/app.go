@@ -56,7 +56,7 @@ func Run(ctx context.Context, args []string) error {
 	}
 	// 就绪检查还要确认业务表可读，防止空数据库被误判为可用。
 	ready := func(ctx context.Context) error {
-		_, err := db.Exec(ctx, "SELECT o.id, p.stock, c.id, r.points, e.actor_role FROM orders o, products p, checkouts c, order_receipts r, order_outbox e LIMIT 0")
+		_, err := db.Exec(ctx, "SELECT (SELECT id FROM agent_runs LIMIT 1), o.id, p.stock, c.id, r.points, e.actor_role FROM orders o, products p, checkouts c, order_receipts r, order_outbox e LIMIT 0")
 		return err
 	}
 	if err = ready(startup); err != nil {
@@ -101,7 +101,11 @@ func Run(ctx context.Context, args []string) error {
 		defer kb.Close()
 		search = kb.Search
 	}
-	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop}, rank, search)
+	shopService := &checkout.Service{Repository: shop}
+	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
+		shopService.Plan = ollama.Plan
+	}
+	router := v1.New(service, ready, tokens, shopService, rank, search)
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)

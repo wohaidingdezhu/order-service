@@ -125,3 +125,14 @@ func Documents() map[string]string {
 	}
 	return docs
 }
+
+// ActionRule 让任务与问答使用同一份已登记的业务规则。
+func ActionRule(action string) string {
+	if action == "return" {
+		return findTopic("refund").Answer
+	}
+	if action == "cancel" {
+		return findTopic("cancel").Answer
+	}
+	return ""
+}

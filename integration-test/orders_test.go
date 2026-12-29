@@ -256,7 +256,7 @@ func TestCancelRollback(t *testing.T) {
 
 func TestMigrationRoundTrip(t *testing.T) {
 	l := setup(t)
-	for _, filename := range []string{"003_delivery", "002_checkout", "001_orders"} {
+	for _, filename := range []string{"005_agent", "004_roles", "003_delivery", "002_checkout", "001_orders"} {
 		rollback, err := os.ReadFile("../migrations/" + filename + ".down.sql")
 		if err != nil {
 			t.Fatal(err)

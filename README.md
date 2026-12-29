@@ -4,6 +4,8 @@
 
 **在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
+**Agent 任务**　在[任务页](https://wohaidingdezhu.github.io/order-service/#agent)创建演示订单，单步执行、刷新、继续运行，再由买家决定是否批准。Pages 模拟流程。本机运行 `make dev-ai` 启用 Qwen 选择只读工具和 PostgreSQL 检查点，`make agent-test` 验证真实模型与审批。[中文实践与源码导读](docs/agent.md)。
+
 **知识库实验**　在[助手页面](https://wohaidingdezhu.github.io/order-service/#assistant)问「商品列表为什么显示旧数量？」，展开原文、匹配词和分数。Pages 支持离线 BM25。本机运行 `make dev-guide` 体验 pgvector 语义检索，运行 `make guide-test` 对比三种检索方式。[阅读调用链、故障实验与 56 题评测](docs/retrieval.md)。
 
 **订单助手**　在[助手页面](https://wohaidingdezhu.github.io/order-service/#assistant)查库存和待支付金额，可以停止、重查或测试支付拒绝。试着问「退款后积分怎么算？」再追问「举个例子」，点击依据查看对应文档。页面保留最近六轮对话，切换账号即清空。Pages 使用浏览器模拟与离线资料。本机用 Go SSE 执行只读查询，可用 `make dev-ai` 启动本机 Qwen 协助选择补充资料，运行 `make model-test` 查看命中数和耗时。[调用链与 10 万行查询计划实验](docs/assistant.md)包含中文代码导读、运行命令和预期结果。

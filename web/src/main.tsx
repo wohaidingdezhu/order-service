@@ -1,3 +1,4 @@
+import { AgentDesk } from "./AgentDesk";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Art, Scene, Icon } from "./art";
@@ -164,7 +165,10 @@ function App({
   const [name] = route.split("?", 1);
   const params = route.slice(name.length + 1);
   const page =
-    Object.hasOwn(pages, name) || name === "support" || name === "assistant"
+    Object.hasOwn(pages, name) ||
+    name === "support" ||
+    name === "assistant" ||
+    name === "agent"
       ? name
       : "shop";
   const desk = page === "merchant" || page === "support";
@@ -229,7 +233,7 @@ function App({
       setRoute(route);
       changeFilter("");
       open("");
-      if (/^(merchant|support|assistant)(\?|$)/.test(route)) say("");
+      if (/^(merchant|support|assistant|agent)(\?|$)/.test(route)) say("");
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", navigate);
@@ -369,7 +373,8 @@ function App({
                 className={
                   page === id ||
                   (desk && id === "merchant") ||
-                  (page === "assistant" && id === "orders")
+                  ((page === "assistant" || page === "agent") &&
+                    id === "orders")
                     ? "active"
                     : ""
                 }
@@ -415,6 +420,8 @@ function App({
         )}
         {desk ? (
           <Workbench key={route} role={page} params={params ?? ""} />
+        ) : page === "agent" ? (
+          <AgentDesk key={route} user={user} params={params} />
         ) : page === "learn" ? (
           <Learn user={user} />
         ) : page === "assistant" ? (
@@ -426,6 +433,9 @@ function App({
           <>
             <div className="row">
               <h1>我的订单</h1>
+              <a className="desk-link" href="#agent">
+                Agent 任务
+              </a>
               <a className="desk-link" href="#assistant">
                 订单助手
               </a>
@@ -486,6 +496,11 @@ function App({
                     {o.status === "returning" && (
                       <a className="desk-link" href={"#support?id=" + o.id}>
                         去客服退款 →
+                      </a>
+                    )}
+                    {(o.status === "pending" || o.status === "completed") && (
+                      <a className="desk-link" href={"#agent?order=" + o.id}>
+                        交给 Agent 分析
                       </a>
                     )}
                     {flow[o.status]?.map((action) => (

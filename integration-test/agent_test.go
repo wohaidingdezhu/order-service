@@ -1,0 +1,208 @@
+package integration_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/entity"
+	"order-service/internal/infrastructure/ollama"
+	shopdb "order-service/internal/repo/persistent/checkout"
+	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/agent"
+	"order-service/internal/usecase/checkout"
+	"order-service/internal/usecase/order"
+)
+
+func (l lab) runRequest(user, path, body string) *httptest.ResponseRecorder {
+	method := "POST"
+	if body == "" {
+		method = "GET"
+	}
+	r := httptest.NewRequest(method, "/v2/agent/runs"+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+l.access[user])
+	w := httptest.NewRecorder()
+	l.router.ServeHTTP(w, r)
+	return w
+}
+
+func readRun(t *testing.T, w *httptest.ResponseRecorder) entity.Run {
+	t.Helper()
+	var run entity.Run
+	if err := json.Unmarshal(expect(t, w, 200), &run); err != nil || run.ID == 0 {
+		t.Fatalf("任务无效 %v", err)
+	}
+	return run
+}
+
+func (l lab) advance(t *testing.T, id int64, cmd string, version int) entity.Run {
+	t.Helper()
+	return readRun(t, l.runRequest("a", fmt.Sprintf("/%d/%s", id, cmd), fmt.Sprintf(`{"version":%d}`, version)))
+}
+
+// 重建 Gin、会话和规划器，只复用数据库。模拟服务重启后从已提交步骤继续。
+func (l *lab) restartAgent(t *testing.T, plan agent.Planner) {
+	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, &checkout.Service{Repository: shopdb.Store{DB: l.db}, Plan: plan}, nil, nil)
+	l.login(t)
+}
+
+func TestConcurrentAgentApproval(t *testing.T) {
+	l := setup(t)
+	expect(t, l.checkout("a", "", "new", basket), 201)
+	const body = `{"order_id":1}`
+	expect(t, l.runRequest("", "", ""), 401)
+	expect(t, l.runRequest("s", "", body), 403)
+	expect(t, l.runRequest("m", "", ""), 403)
+	expect(t, l.runRequest("b", "", body), 404)
+	for _, r := range burst(5, func(int) *httptest.ResponseRecorder { return l.runRequest("a", "", body) }) {
+		if got := readRun(t, r); got.ID != 1 || got.Phase != "running" {
+			t.Fatal(got)
+		}
+	}
+	expect(t, l.runRequest("a", "/1/approve", `{"version":0}`), 409)
+	expect(t, l.runRequest("a", "/1/step", `{"version":0,"tool":"pay"}`), 400)
+	expect(t, l.runRequest("b", "/1/step", `{"version":0}`), 404)
+	if string(expect(t, l.runRequest("b", "", ""), 200)) != "[]" {
+		t.Fatal("跨账号可见")
+	}
+	l.restartAgent(t, func(context.Context, string, []string, []string) (string, error) { return "count_items", nil })
+	wins := 0
+	for _, w := range burst(6, func(int) *httptest.ResponseRecorder { return l.runRequest("a", "/1/step", `{"version":0}`) }) {
+		if w.Code == 200 {
+			wins++
+		} else {
+			expect(t, w, 409)
+		}
+	}
+	if wins != 1 {
+		t.Fatal(wins)
+	}
+	l.restartAgent(t, nil)
+	var saved []entity.Run
+	if err := json.Unmarshal(expect(t, l.runRequest("a", "", ""), 200), &saved); err != nil || len(saved) != 1 || len(saved[0].Steps) != 1 || saved[0].Steps[0].Tool != "count_items" {
+		t.Fatal(saved, err)
+	}
+	l.advance(t, 1, "step", 1)
+	r := l.advance(t, 1, "step", 2)
+	if r.Phase != "review" || r.Steps[2].Tool != "read_cancel_rule" {
+		t.Fatal(r)
+	}
+	l.reconcile(t, 9, 3, 2, 1)
+	expect(t, l.runRequest("b", "/1/approve", `{"version":3}`), 404)
+	expect(t, l.runRequest("a", "/1/approve", `{"version":3,"action":"pay"}`), 400)
+	for _, w := range burst(8, func(int) *httptest.ResponseRecorder { return l.runRequest("a", "/1/approve", `{"version":3}`) }) {
+		if r := readRun(t, w); r.Phase != "done" || len(r.Steps) != 4 || r.Steps[3].Tool != "cancel" {
+			t.Fatal(r)
+		}
+	}
+	expect(t, l.runRequest("a", "/1/reject", `{"version":3}`), 409)
+	l.reconcile(t, 10, 5, 4, 2)
+}
+
+func TestAgentDecisions(t *testing.T) {
+	for _, mode := range []string{"paid", "expired", "reject", "stop", "return", "rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			l := setup(t)
+			expect(t, l.checkout("a", "", "new", basket), 201)
+			if mode == "return" {
+				for _, action := range []string{"pay", "ship", "receive"} {
+					expect(t, l.checkout(operator(action), "/1/"+action, "", ""), 200)
+				}
+			}
+			l.restartAgent(t, func(context.Context, string, []string, []string) (string, error) { return "refund", nil })
+			r := readRun(t, l.runRequest("a", "", `{"order_id":1}`))
+			if mode == "stop" {
+				if l.advance(t, r.ID, "stop", 0).Phase != "stopped" {
+					t.Fatal("未终止")
+				}
+				expect(t, l.runRequest("a", "/1/step", `{"version":0}`), 409)
+				l.reconcile(t, 9, 3, 2, 1)
+				return
+			}
+			for i := range 3 {
+				r = l.advance(t, r.ID, "step", i)
+			}
+			if r.Steps[0].Source != "规则回退" || r.Phase != "review" {
+				t.Fatal(r)
+			}
+			switch mode {
+			case "reject":
+				if l.advance(t, 1, "reject", 3).Phase != "rejected" {
+					t.Fatal("未拒绝")
+				}
+				expect(t, l.runRequest("a", "/1/approve", `{"version":3}`), 409)
+				l.reconcile(t, 9, 3, 2, 1)
+				return
+			case "paid":
+				expect(t, l.checkout("a", "/1/pay", "", ""), 200)
+			case "expired":
+				if _, err := l.db.Exec(t.Context(), "UPDATE checkouts SET expires_at=now()-interval '1 minute'"); err != nil {
+					t.Fatal(err)
+				}
+			case "return":
+				r = l.advance(t, 1, "approve", 3)
+				if r.Phase != "done" || r.Steps[3].Tool != "return" {
+					t.Fatal(r)
+				}
+				l.reconcile(t, 9, 3, 2, 5)
+				expect(t, l.checkout("s", "/1/refund", "", ""), 200)
+				l.reconcile(t, 10, 5, 4, 6)
+				return
+			case "rollback":
+				// 让保存审批终态失败，前面已写入的库存和消息也必须回滚。
+				if _, err := l.db.Exec(t.Context(), "ALTER TABLE agent_runs ADD CONSTRAINT fault CHECK(phase<>'done')"); err != nil {
+					t.Fatal(err)
+				}
+				expect(t, l.runRequest("a", "/1/approve", `{"version":3}`), 500)
+				l.reconcile(t, 9, 3, 2, 1)
+				if _, err := l.db.Exec(t.Context(), "ALTER TABLE agent_runs DROP CONSTRAINT fault"); err != nil {
+					t.Fatal(err)
+				}
+				if l.advance(t, 1, "approve", 3).Phase != "done" {
+					t.Fatal("未恢复")
+				}
+				l.reconcile(t, 10, 5, 4, 2)
+				return
+			}
+			if l.advance(t, 1, "approve", 3).Phase != "stale" {
+				t.Fatal("没有拦截过时审批")
+			}
+		})
+	}
+}
+
+// 真实模型验收单独启用，不能把规则回退当作成功调用模型。
+func TestAgentModel(t *testing.T) {
+	if os.Getenv("TEST_AGENT_MODEL") != "1" {
+		t.Skip("make agent-test")
+	}
+	l := setup(t)
+	l.restartAgent(t, ollama.Plan)
+	expect(t, l.checkout("a", "", "model", basket), 201)
+	r := readRun(t, l.runRequest("a", "", `{"order_id":1}`))
+	for i := range 3 {
+		if i == 1 {
+			l.restartAgent(t, ollama.Plan)
+		}
+		r = l.advance(t, r.ID, "step", i)
+		t.Log(r.Steps[i].Source, r.Steps[i].Tool)
+		if r.Steps[i].Source == "规则回退" || i == 0 && r.Steps[i].Source != "本机 Qwen" {
+			t.Fatal("没有得到有效模型决策")
+		}
+	}
+	if r.Phase != "review" {
+		t.Fatal(r)
+	}
+	l.reconcile(t, 9, 3, 2, 1)
+	l.restartAgent(t, ollama.Plan)
+	if l.advance(t, r.ID, "approve", 3).Phase != "done" {
+		t.Fatal("未完成审批")
+	}
+	l.reconcile(t, 10, 5, 4, 2)
+}

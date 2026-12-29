@@ -1,0 +1,425 @@
+import { useEffect, useRef, useState } from "react";
+import { api, demo } from "./store.mjs";
+import { meta } from "./catalog.mjs";
+declare const __LOCAL__: boolean;
+const client = __LOCAL__ ? api : demo;
+const base = "/agent/runs";
+const phases = {
+  running: "分析中",
+  review: "待你审批",
+  done: "已执行",
+  rejected: "已拒绝",
+  stopped: "已终止",
+  stale: "方案失效",
+};
+const tools: Record<string, string> = {
+  inspect_order: "核对订单",
+  count_items: "清点商品",
+  read_cancel_rule: "查询取消规则",
+  read_return_rule: "查询退货规则",
+  cancel: "取消订单",
+  return: "申请整单退货",
+  stop: "终止任务",
+  reject: "拒绝方案",
+  recheck: "重新核验",
+};
+type Order = {
+  id: number;
+  status: string;
+  total_cents: number;
+  items: { sku: string; quantity: number }[];
+  expires_at: string;
+};
+type Run = {
+  id: number;
+  phase: keyof typeof phases;
+  order: Order;
+  steps: { tool: string; result: string; source: string; options?: string[] }[];
+  updated_at: string;
+};
+const amount = (o: Order) => "¥" + (o.total_cents / 100).toFixed(2);
+const active = (r: Run) => r.phase === "running" || r.phase === "review";
+const summary = (o: Order) =>
+  o.items
+    .map((x) => (meta[x.sku]?.name ?? x.sku) + " × " + x.quantity)
+    .join("、");
+
+export function AgentDesk({ user, params }: { user: string; params: string }) {
+  const orderID = Number(new URLSearchParams(params).get("order"));
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [selected, pick] = useState(0);
+  const [busy, working] = useState("刷新");
+  const [error, fail] = useState("");
+  const pause = useRef(false);
+  const alive = useRef(true);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const current = runs.find((r) => r.id === selected);
+  const cancel = current?.order.status === "pending";
+  const action = cancel ? "取消订单" : "申请整单退货";
+  const consequence = cancel
+    ? "取消后立即释放整单库存，无法继续付款。"
+    : "提交后进入退货中，仍需客服确认退款。";
+  const phase = (r: Run) =>
+    r.phase === "running" && !busy ? "可继续" : phases[r.phase];
+  // 所有步骤单独请求。刷新只读取保存的状态，绝不替买家点击批准。
+  async function refresh() {
+    const [list, pending, completed] = await Promise.all([
+      client(user, base, null, ""),
+      ...["pending", "completed"].map((status) =>
+        client(user, "/orders", { limit: 10, status }, ""),
+      ),
+    ]);
+    if (!alive.current) return;
+    const rows: Run[] = list;
+    setRuns(rows);
+    setOrders(
+      [...pending.items, ...completed.items].filter(
+        (o) => !rows.some((r) => active(r) && r.order.id === o.id),
+      ),
+    );
+    pick(
+      (prev) =>
+        rows.find((r) => r.id === prev)?.id ??
+        (orderID
+          ? (rows.find((r) => r.order.id === orderID && active(r))?.id ??
+            rows.find((r) => r.order.id === orderID)?.id)
+          : (rows.find(active)?.id ?? rows[0]?.id)) ??
+        0,
+    );
+  }
+  async function perform(label: string, fn: () => Promise<void>) {
+    fail("");
+    working(label);
+    pause.current = false;
+    try {
+      await fn();
+    } catch (e) {
+      if (alive.current)
+        fail(
+          (e instanceof Error ? e.message : "请求失败") +
+            "。请刷新任务核对最近一次保存的步骤。",
+        );
+    } finally {
+      if (alive.current) working("");
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void perform("刷新", refresh);
+    return () => {
+      alive.current = false;
+      pause.current = true;
+    };
+  }, []);
+  function save(r: Run) {
+    pick(r.id);
+    setRuns((old) => [r, ...old.filter((x) => x.id !== r.id)]);
+    if (active(r)) setOrders((old) => old.filter((o) => o.id !== r.order.id));
+  }
+  function start(id: number) {
+    void perform("创建", async () => {
+      save(await client(user, base, { order_id: id }, ""));
+    });
+  }
+  function run(cmd: string) {
+    if (!current || busy) return;
+    const first = current;
+    void perform(cmd, async () => {
+      let r = first;
+      const auto = cmd === "auto";
+      do {
+        r = await client(
+          user,
+          base + "/" + r.id + "/" + (auto ? "step" : cmd),
+          { version: r.steps.length },
+          "",
+        );
+        if (!alive.current) return;
+        save(r);
+        if (!auto || r.phase !== "running") break;
+        // 给用户一个在两步之间暂停的机会。已在处理的单步允许完成并保存。
+        await new Promise((resolve) =>
+          setTimeout(resolve, __LOCAL__ ? 350 : 800),
+        );
+      } while (!pause.current && alive.current && r.steps.length < 3);
+      if (alive.current && !active(r)) await refresh();
+    });
+  }
+  return (
+    <section className="learn agent-desk">
+      <div className="row">
+        <a href="#orders">← 我的订单</a>
+        <a href="#assistant">问订单助手 →</a>
+      </div>
+      <div className="run-title">
+        <div>
+          <small>
+            {__LOCAL__ ? "本机服务 · PostgreSQL" : "浏览器模拟 · 仅本机保存"}
+          </small>
+          <h1>Agent 任务</h1>
+        </div>
+        <button
+          className="secondary"
+          disabled={!!busy}
+          onClick={() => perform("刷新", refresh)}
+        >
+          刷新任务
+        </button>
+      </div>
+      <p>
+        选择待支付或已完成的订单。Agent
+        会核对订单、商品和规则，等你批准后才能取消订单或申请退货。
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <div className="run-grid">
+        <aside>
+          <h2>选择订单</h2>
+          {orders.map((o) => (
+            <button
+              key={o.id}
+              disabled={!!busy}
+              onClick={() => start(o.id)}
+              className={o.id === orderID ? "focus-order" : ""}
+            >
+              <b>
+                #{o.id} · {o.status === "pending" ? "待支付" : "已完成"} ·{" "}
+                {amount(o)}
+              </b>
+              <span>{summary(o)}</span>
+              <em>创建任务 →</em>
+            </button>
+          ))}
+          {orderID > 0 &&
+            !orders.some((o) => o.id === orderID) &&
+            !runs.some((r) => r.order.id === orderID) &&
+            !busy && (
+              <button onClick={() => start(orderID)}>
+                为订单 #{orderID} 创建任务
+              </button>
+            )}
+          {!orders.length && !busy && (
+            <p>
+              {runs.some(active) ? "已有任务可以继续。" : "暂无可分析的订单。"}{" "}
+              <a href="#shop">去选购</a>
+            </p>
+          )}
+          {!__LOCAL__ && !orders.length && !runs.some(active) && (
+            <button
+              className="focus-order"
+              disabled={!!busy}
+              onClick={() =>
+                perform("创建", async () => {
+                  const o = await demo(
+                    user,
+                    "/place",
+                    { items: [{ sku: "GO-MUG", quantity: 1 }], coupon: "" },
+                    crypto.randomUUID(),
+                  );
+                  save(await demo(user, base, { order_id: o.id }, ""));
+                })
+              }
+            >
+              <b>创建咖啡杯演示订单</b>
+              <span>仅在此浏览器预扣 1 件，无需真实付款</span>
+            </button>
+          )}
+          {runs.length > 0 && (
+            <>
+              <h2>我的任务</h2>
+              {runs.map((r) => (
+                <button
+                  key={r.id}
+                  disabled={!!busy}
+                  aria-pressed={selected === r.id}
+                  onClick={() => pick(r.id)}
+                >
+                  <b>
+                    订单 #{r.order.id} · {phase(r)}
+                  </b>
+                  <span>
+                    任务 {r.id} ·{" "}
+                    {new Date(r.updated_at).toLocaleString("zh-CN")}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </aside>
+        <article className="run-panel" aria-live="polite">
+          {!current ? (
+            <>
+              <h2>{busy ? "正在读取任务…" : "从一笔订单开始"}</h2>
+              <ol>
+                {[
+                  "创建任务，保存订单快照",
+                  "运行工具，每一步单独保存",
+                  "核对影响，批准或拒绝",
+                ].map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ol>
+              <p>
+                可单步执行并刷新页面，观察任务从上次保存的位置继续。关闭页面会暂停自动推进。
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="row">
+                <h2>
+                  订单 #{current.order.id} · {amount(current.order)}
+                </h2>
+                <b className="agent-mode">{phase(current)}</b>
+              </div>
+              <p>{summary(current.order)}</p>
+              <div className="run-track">
+                {["工具分析", "人工审批", "结束"].map((s, i) => (
+                  <span
+                    key={s}
+                    className={
+                      i ===
+                      (current.phase === "running"
+                        ? 0
+                        : current.phase === "review"
+                          ? 1
+                          : 2)
+                        ? "here"
+                        : ""
+                    }
+                  >
+                    {s}
+                  </span>
+                ))}
+              </div>
+              <ol>
+                {current.steps.map((s, i) => (
+                  <li key={i}>
+                    <b>{tools[s.tool]}</b>
+                    <small>{s.source}</small>
+                    <code>{s.tool}</code>
+                    <p>{s.result}</p>
+                    {s.options && (
+                      <details className="step-info">
+                        <summary>查看工具选择与检查点</summary>
+                        <p>
+                          可用工具 · {s.options.map((k) => tools[k]).join("、")}
+                          <br />
+                          {s.source === "本机 Qwen"
+                            ? "模型从候选中选出此工具，服务端再次校验。"
+                            : s.source === "规则回退"
+                              ? "模型不可用或选择无效，改用首个合规工具。"
+                              : s.options.length === 1
+                                ? "仅剩一项，直接执行。"
+                                : "按预设顺序选择首个可用工具。"}
+                          <br />
+                          检查点 {i + 1} · 继续时跳过已保存步骤。
+                        </p>
+                      </details>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              {current.phase === "running" && (
+                <>
+                  <p>
+                    已保存 {current.steps.length} / 3 步 ·{" "}
+                    {busy === "auto" ? "正在选择工具" : "接下来只会读取资料"}
+                  </p>
+                  <div className="run-actions">
+                    {busy === "auto" ? (
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          pause.current = true;
+                          working("暂停");
+                        }}
+                      >
+                        暂停运行
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          className="primary"
+                          disabled={!!busy}
+                          onClick={() => run("auto")}
+                        >
+                          {current.steps.length ? "继续运行" : "运行到审批"}
+                        </button>
+                        <button
+                          className="secondary"
+                          disabled={!!busy}
+                          onClick={() => run("step")}
+                        >
+                          单步执行
+                        </button>
+                        <button disabled={!!busy} onClick={() => run("stop")}>
+                          终止任务
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+              {current.phase === "review" && (
+                <div className="run-review">
+                  <b>请审批 · {action}</b>
+                  <p>{consequence}</p>
+                  <div className="run-actions">
+                    <button
+                      className="primary"
+                      disabled={!!busy}
+                      onClick={() => confirm.current?.showModal()}
+                    >
+                      核对并批准
+                    </button>
+                    <button
+                      className="secondary"
+                      disabled={!!busy}
+                      onClick={() => run("reject")}
+                    >
+                      拒绝方案
+                    </button>
+                  </div>
+                  <dialog ref={confirm} aria-label="确认审批">
+                    <h2>确认{action}？</h2>
+                    <p>
+                      订单 #{current.order.id} · {amount(current.order)}
+                      <br />
+                      {summary(current.order)}
+                    </p>
+                    <p>{consequence}</p>
+                    <button
+                      className="secondary"
+                      onClick={() => confirm.current?.close()}
+                    >
+                      返回核对
+                    </button>
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        confirm.current?.close();
+                        run("approve");
+                      }}
+                    >
+                      批准并{action}
+                    </button>
+                  </dialog>
+                </div>
+              )}
+              {!active(current) && <a href="#orders">返回我的订单 →</a>}
+            </>
+          )}
+          <p>
+            <a
+              href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/agent.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              学习工具选择与断点恢复 ↗
+            </a>
+          </p>
+        </article>
+      </div>
+    </section>
+  );
+}

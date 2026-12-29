@@ -70,7 +70,7 @@ func authenticate(tokens map[string]string) gin.HandlerFunc {
 func observe(c *gin.Context) {
 	start := time.Now()
 	budget := 4 * time.Second
-	if c.FullPath() == "/v2/assistant/stream" {
+	if c.FullPath() == "/v2/assistant/stream" || c.FullPath() == "/v2/agent/runs/:id/:command" {
 		budget = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
@@ -93,6 +93,10 @@ func fail(c *gin.Context, status int, code, message string) {
 // 用 errors.Is 识别被多层 fmt.Errorf 包装的业务错误，不把 SQL 细节返回给客户端。
 func respondError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, entity.ErrCheckpoint):
+		fail(c, 409, "checkpoint_changed", "任务已变化，请刷新任务后再操作")
+	case errors.Is(err, entity.ErrRun):
+		fail(c, 404, "run_not_found", "任务不存在")
 	case errors.Is(err, entity.ErrForbidden):
 		fail(c, 403, "forbidden", "当前角色无权执行此操作")
 	case errors.Is(err, entity.ErrInvalid):

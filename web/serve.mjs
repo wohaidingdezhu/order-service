@@ -59,6 +59,10 @@ createServer(async (req, res) => {
     const user = req.headers["x-shop-user"];
     const access = sessions.get(user);
     const stream = pathname === "/v2/assistant/stream" && req.method === "POST";
+    const agent =
+      pathname === "/v2/agent/runs" ||
+      (req.method === "POST" &&
+        /^\/v2\/agent\/runs\/\d+\/(step|approve|reject|stop)$/.test(pathname));
     const allowed =
       req.method === "GET"
         ? /^\/(v1\/products|v2\/orders|v2\/tasks)$/
@@ -66,7 +70,7 @@ createServer(async (req, res) => {
     if (
       !access ||
       !["GET", "POST"].includes(req.method) ||
-      (!stream && !allowed.test(pathname))
+      (!agent && !stream && !allowed.test(pathname))
     )
       return send(404, "{}");
     let body = "";
@@ -85,7 +89,10 @@ createServer(async (req, res) => {
     // 代理转发 SSE 时保留流式边界，浏览器中断后也停止后端查询。
     const controller = new AbortController();
     res.once("close", () => controller.abort());
-    const timer = setTimeout(() => controller.abort(), stream ? 18000 : 8000);
+    const timer = setTimeout(
+      () => controller.abort(),
+      stream || agent ? 18000 : 8000,
+    );
     timer.unref();
     res.once("close", () => clearTimeout(timer));
     const forward = (value) =>

@@ -8,9 +8,11 @@ import (
 	"strings"
 
 	"order-service/internal/entity"
+	"order-service/internal/usecase/agent"
 )
 
 type Repository interface {
+	agent.Store
 	PendingSummary(context.Context, string) (int64, int64, error)
 	Create(context.Context, string, string, entity.Basket) (entity.Checkout, bool, error)
 	PendingTasks(context.Context, string, entity.TaskQuery) (entity.TaskPage, error)
@@ -18,7 +20,10 @@ type Repository interface {
 	List(context.Context, string, int64, string, int) (entity.CheckoutPage, error)
 }
 
-type Service struct{ Repository Repository }
+type Service struct {
+	Repository Repository
+	Plan       agent.Planner
+}
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 var skuPattern = regexp.MustCompile(`^[A-Z0-9-]{1,32}$`)
