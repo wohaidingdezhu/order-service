@@ -60,6 +60,8 @@ curl -N http://127.0.0.1:5177/v2/assistant/stream \
 
 [Go 检索](../internal/usecase/assistant/guide.go)与浏览器共用[八类资料](../internal/usecase/assistant/topics.json)。每命中一个词加一分，同分保留文件顺序。Go 最多取前三条，先把第一条的答案和主题通过 SSE 发回。前端用主题查找文档链接。追问示例直接按主题读取，服务端无需保存聊天记录。
 
+关键词未命中时进入[文档与语义检索实验](retrieval.md)。页面可展开原文，文档链接直接定位到对应标题。下方候选选择与向量实验可以分别启动。
+
 ## 本机模型实验 · 选择补充资料
 
 在根目录用 `make dev-ai` 代替 `make dev-cache` 启动后端，另一个终端照常启动前端。首次需要联网下载 Ollama 镜像和 [Qwen2.5 0.5B](https://ollama.com/library/qwen2.5:0.5b) 权重。模型服务仅绑定本机 11459 端口。Pages 不连接模型。

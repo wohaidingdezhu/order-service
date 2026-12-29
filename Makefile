@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 -include .env
--include $(wildcard .env.mq .env.cache .env.staff)
+-include $(wildcard .env.mq .env.cache .env.staff .env.guide)
+export GUIDE_PASSWORD
 REDIS_PORT ?= 16389
 export REDIS_PASSWORD REDIS_PORT
 MQ_PORT ?= 15679
@@ -12,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make dev-guide  启动向量检索与订单 API    make guide-test  对比三种检索方式'
 	@echo 'make dev-ai   启动本机模型和 API，首次需要下载模型镜像与权重'
 	@echo 'make integration-all  联合验证 PostgreSQL、Redis 和 RabbitMQ'
 	@echo 'make dev-cache  使用 Redis 启动 API    make cache-test  缓存一致性测试'
@@ -118,3 +120,22 @@ dev-ai: model-up
 	SHOP_LOCAL_MODEL=1 $(MAKE) dev
 model-test: model-up
 	TEST_LOCAL_MODEL=1 go test -count=1 -v ./internal/infrastructure/ollama -run TestLocalModel
+
+# 向量库只存公开手册的索引，用独立账号和数据卷隔离交易数据。
+.PHONY: guide-up guide-index guide-test dev-guide
+.env.guide:
+	@umask 077; set -eC; secret=$$(openssl rand -hex 24); echo "GUIDE_PASSWORD=$$secret" > .env.guide
+guide-up: init .env.guide
+	$(MAKE) guide-index
+guide-index:
+	@test -n "$$GUIDE_PASSWORD"
+	docker compose up -d --wait knowledge model
+	@docker compose exec -T model ollama show qwen3-embedding:0.6b >/dev/null 2>&1 || docker compose exec -T model ollama pull qwen3-embedding:0.6b
+	go run ./cmd/guide
+dev-guide: guide-up
+	SHOP_GUIDE=1 $(MAKE) dev
+guide-test: guide-up
+	$(MAKE) evaluate-guide
+.PHONY: evaluate-guide
+evaluate-guide:
+	TEST_GUIDE=1 go test -count=1 -v ./internal/usecase/assistant -run TestLocalRetrieval

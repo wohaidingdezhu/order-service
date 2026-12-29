@@ -66,9 +66,18 @@ func (t Tools) guide(ctx context.Context, q Query, emit func(Event) error) error
 	if item := findTopic(q.Topic); item != nil {
 		return emit(Event{Kind: "result", Text: item.Example, Source: "上轮主题 · 示例", Topic: item.ID})
 	}
-	hits := retrieve(q.Question)
+	hits := keywordHits(q.Question)
 	if len(hits) == 0 {
-		return emit(Event{Kind: "result", Text: "商店资料里没有找到依据。可以问满减券、支付期限、收货积分或退货流程。", Source: "未命中"})
+		if t.Search != nil {
+			if err := emit(Event{Kind: "tool", Text: "searchDocuments(BM25 + pgvector)"}); err != nil {
+				return err
+			}
+		}
+		result, err := supplement(ctx, q.Question, t.Search)
+		if err != nil {
+			return err
+		}
+		return emit(result)
 	}
 	// 主答案来自可重复的关键词检索。小模型和主答案不一致时，只追加另一条有依据的资料。
 	first := hits[0]
@@ -97,4 +106,22 @@ func (t Tools) guide(ctx context.Context, q Query, emit func(Event) error) error
 	}
 	extra := hits[choice]
 	return emit(Event{Kind: "result", Text: extra.Answer, Source: "本机 Qwen · 补充资料", Topic: extra.ID})
+}
+
+//go:embed excerpts.json
+var excerpts []byte
+
+// Documents 从公开手册生成检索文本。只索引文档标题和原文，不索引用户的问题或订单。
+func Documents() map[string]string {
+	var docs map[string]string
+	if err := json.Unmarshal(excerpts, &docs); err != nil {
+		panic(err)
+	}
+	for _, t := range topics {
+		if docs[t.ID] == "" {
+			panic("缺少文档原文 " + t.ID)
+		}
+		docs[t.ID] = t.Title + "。" + docs[t.ID]
+	}
+	return docs
 }

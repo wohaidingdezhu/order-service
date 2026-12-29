@@ -67,7 +67,7 @@ func setup(t *testing.T) lab {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.TestMode)
-	handler := v1.New(order.New(persistent.New(db)), db.Ping, accounts, &checkout.Service{Repository: shopdb.Store{DB: db}}, nil)
+	handler := v1.New(order.New(persistent.New(db)), db.Ping, accounts, &checkout.Service{Repository: shopdb.Store{DB: db}}, nil, nil)
 	l := lab{db: db, router: handler}
 	l.login(t)
 	return l

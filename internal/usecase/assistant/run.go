@@ -12,9 +12,10 @@ import (
 	"order-service/internal/repo"
 )
 
-// Tools 只注入查询函数和可选的资料重排函数，助手无法修改订单。
+// Tools 只注入查询函数和可选的资料检索、重排函数，助手无法修改订单。
 type Tools struct {
 	Rank     Rank
+	Search   Search
 	Products func(context.Context) (repo.Catalog, error)
 	Pending  func(context.Context, string) (int64, int64, error)
 }
@@ -27,6 +28,7 @@ type Query struct {
 }
 
 type Event struct {
+	Trace  string `json:"trace,omitempty"`
 	Topic  string `json:"topic,omitempty"`
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`

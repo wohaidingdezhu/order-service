@@ -68,7 +68,7 @@ try {
     await ask("退款后积分怎么算？");
     assert.ok(
       (await log.locator(".guide-link").getAttribute("href")).endsWith(
-        "/docs/delivery.md",
+        "/docs/delivery.md#" + encodeURIComponent("收货积分与退款扣回"),
       ),
     );
     await click("追问 · 举个例子 →");
@@ -77,6 +77,14 @@ try {
     await ask("那键盘呢？");
     await ask("它还有多少库存？");
     await log.getByText(/机械键盘当前库存/).waitFor();
+    await ask("商品列表为什么显示旧数量？");
+    await log.getByText("核对原文与检索分数").click();
+    await log
+      .locator("blockquote")
+      .getByText(/Redis 暂时不可用/)
+      .waitFor();
+    await log.locator("meter").first().waitFor();
+    await fits();
     await ask("明天会下雨吗");
     assert.equal(await log.locator(".guide-link").count(), 0);
     await page.getByText(/前面的对话/).click();

@@ -1201,3 +1201,40 @@ pre {
     font-size: 15px;
   }
 }
+.evidence {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 400;
+}
+.evidence summary {
+  color: var(--green);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 9px 0 4px;
+}
+.evidence blockquote {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: #fff;
+  border-left: 3px solid #77a38e;
+  line-height: 1.75;
+}
+.assistant .evidence p {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.guide-score {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 7px 0;
+}
+.guide-score meter,
+.guide-score small {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.guide-score meter::-webkit-meter-optimum-value {
+  background: var(--green);
+}

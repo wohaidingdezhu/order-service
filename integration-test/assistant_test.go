@@ -47,6 +47,9 @@ func TestAssistantStream(t *testing.T) {
 	if got := run("a", `{"intent":"guide","topic":"coupon"}`, 200); len(got) != 3 || !strings.Contains(got[1].Text, "108.80") {
 		t.Fatal(got)
 	}
+	if got := run("a", `{"intent":"guide","question":"商品列表为什么显示旧数量？"}`, 200); len(got) != 3 || got[1].Topic != "cache" || !strings.Contains(got[1].Trace, "BM25") || got[2].Kind != "done" {
+		t.Fatal(got)
+	}
 	const overview = `{"intent":"overview","sku":"GO-MUG"}`
 	run("", overview, 401)
 	run("s", overview, 403)

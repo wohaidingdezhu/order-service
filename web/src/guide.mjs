@@ -1,3 +1,4 @@
+import { documentMatch } from "./search.mjs";
 import { catalog } from "./catalog.mjs";
 
 // 只把问题转换成已注册的查询，不能由文本注入账号、地址或任意工具名称。
@@ -40,7 +41,7 @@ export function interpret(raw, context = {}) {
   );
   const stock = /库存|还有几(?!笔)|剩多少|有货|还剩|多少件|几只/.test(question);
   if (
-    /多久|过期|期限|取消|预扣|扣库存|回补库存|释放库存|退货|退款|优惠|满减|积分|不一致|不准|缓存|超时|发货|售后|权限/.test(
+    /页面显示|显示有货|多久|过期|期限|取消|预扣|扣库存|回补库存|释放库存|退货|退款|优惠|满减|积分|不一致|不准|缓存|超时|发货|售后|权限/.test(
       question,
     )
   )
@@ -74,21 +75,33 @@ export function lookup(topics, question) {
 }
 
 export function guideEvents(topics, { topic, question }) {
-  const match = topic
+  let match = topic
     ? topics.find((t) => t.id === topic)
-    : lookup(topics, question);
+    : /登录.*过期|过期.*登录/.test(question)
+      ? topics.find((t) => t.id === "permission")
+      : lookup(topics, question);
+  let trace;
+  if (!match && !topic) {
+    ({ match, trace } = documentMatch(topics, question));
+  }
   return [
     { kind: "tool", text: "searchGuide(商店规则)" },
     match
       ? {
           kind: "result",
           text: topic ? match.example : match.answer,
-          source: topic ? "上轮主题 · 示例" : "关键词检索",
+          trace,
+          source: topic
+            ? "上轮主题 · 示例"
+            : trace
+              ? "文档检索 · BM25"
+              : "关键词检索",
           topic: match.id,
         }
       : {
           kind: "result",
           text: "商店资料里没有找到依据。可以问满减券、支付期限、收货积分或退货流程。",
+          trace,
           source: "未命中",
         },
     { kind: "done", text: "查询完成" },

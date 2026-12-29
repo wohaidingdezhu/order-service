@@ -15,6 +15,7 @@ import (
 
 	v1 "order-service/internal/controller/restapi/v1"
 	"order-service/internal/infrastructure/catalog"
+	"order-service/internal/infrastructure/knowledge"
 	"order-service/internal/infrastructure/ollama"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
@@ -91,7 +92,16 @@ func Run(ctx context.Context, args []string) error {
 	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
 		rank = ollama.Rank
 	}
-	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop}, rank)
+	var search assistant.Search
+	if os.Getenv("SHOP_GUIDE") == "1" {
+		kb, err := knowledge.Open(ctx, assistant.Documents())
+		if err != nil {
+			return err
+		}
+		defer kb.Close()
+		search = kb.Search
+	}
+	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop}, rank, search)
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)

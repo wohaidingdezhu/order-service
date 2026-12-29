@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { queryAPI, queryDemo } from "./assistant.mjs";
+import excerpts from "../../internal/usecase/assistant/excerpts.json";
+import { rankPassages } from "./search.mjs";
 import { interpret } from "./guide.mjs";
 import { catalog, meta } from "./catalog.mjs";
 import topics from "../../internal/usecase/assistant/topics.json";
 
 declare const __LOCAL__: boolean;
-type Entry = { kind: string; text: string; source?: string; topic?: string };
+type Entry = {
+  trace?: string;
+  kind: string;
+  text: string;
+  source?: string;
+  topic?: string;
+};
 type Query = {
   intent: string;
   sku?: string;
@@ -21,27 +29,74 @@ type Turn = {
 };
 const docs = "https://github.com/wohaidingdezhu/order-service/blob/main/docs/";
 
-function Trace({ entries }: { entries: Entry[] }) {
+function Evidence({ entry, question }: { entry: Entry; question?: string }) {
+  const topic = topics.find((t) => t.id === entry.topic);
+  if (!topic && !entry.trace) return null;
+  const candidates =
+    question && entry.trace
+      ? rankPassages(topics, question)
+          .slice(0, 3)
+          .filter((d) => d.score > 0)
+      : [];
+  return (
+    <div className="evidence">
+      {topic && (
+        <a
+          className="guide-link"
+          href={docs + topic.doc + "#" + encodeURIComponent(topic.title)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          依据 · {topic.title} ↗
+        </a>
+      )}
+      <details>
+        <summary>
+          {topic ? "核对原文" : "为什么没有匹配？"}
+          {entry.trace && topic ? "与检索分数" : ""}
+        </summary>
+        {topic && (
+          <blockquote>{excerpts[topic.id as keyof typeof excerpts]}</blockquote>
+        )}
+        {entry.trace && (
+          <>
+            <p>{entry.trace}</p>
+            {candidates.map(({ topic: t, score, matches }) => (
+              <div key={t.id} className="guide-score">
+                <span>{t.title}</span>
+                <strong>{score.toFixed(2)}</strong>
+                <meter
+                  aria-label={t.title}
+                  min="0"
+                  max={Math.max(candidates[0].score, 3.5)}
+                  value={score}
+                />
+                <small>匹配词 · {matches.join("、")}</small>
+              </div>
+            ))}
+            <p>
+              文档检索要求第一名至少 3.5 分，且领先至少 1
+              分。本机向量检索还会比较语义相似度。得分不代表答对的概率。
+            </p>
+          </>
+        )}
+      </details>
+    </div>
+  );
+}
+
+function Trace({ entries, question }: { entries: Entry[]; question?: string }) {
   let count = 0;
   return (
     <>
       {entries.map((e, i) => {
         // 链接只能来自打包进应用的资料映射，外部返回的文本不能指定 URL。
-        const topic = topics.find((t) => t.id === e.topic);
+
         return (
           <div key={i} className={"agent-" + e.kind}>
             <small>{e.kind === "tool" ? "调用 " + ++count : e.source}</small>
             <span>{e.text}</span>
-            {topic && (
-              <a
-                className="guide-link"
-                href={docs + topic.doc}
-                target="_blank"
-                rel="noreferrer"
-              >
-                依据 · {topic.title} ↗
-              </a>
-            )}
+            <Evidence entry={e} question={question} />
           </div>
         );
       })}
@@ -157,7 +212,7 @@ export function Assistant({ user }: { user: string }) {
       <p>
         {user === "bob" ? "Bob" : "Alice"}，可以查库存、待付款，或问商店规则。
         {__LOCAL__
-          ? "本机开启模型后，可对多条资料进行重排。"
+          ? "可展开查看原文，启用向量库后还可按语义查找。"
           : "当前使用离线资料，不会发送你的问题。"}
       </p>
       <form
@@ -184,7 +239,12 @@ export function Assistant({ user }: { user: string }) {
       </form>
       {hint && <p role="alert">{hint}</p>}
       <div className="agent-suggestions">
-        {["满减券怎么用？", "退款后积分怎么算？", "多久付款？"].map((s) => (
+        {[
+          "满减券怎么用？",
+          "退款后积分怎么算？",
+          "多久付款？",
+          "商品列表为什么显示旧数量？",
+        ].map((s) => (
           <button key={s} disabled={busy} onClick={() => send(s)}>
             {s}
           </button>
@@ -196,7 +256,7 @@ export function Assistant({ user }: { user: string }) {
           {history.map((turn, i) => (
             <div key={i} className="history-entry">
               <b>{turn.label}</b>
-              <Trace entries={turn.entries} />
+              <Trace entries={turn.entries} question={turn.query.question} />
               {!turn.completed && <span>{turn.status}</span>}
             </div>
           ))}
@@ -205,7 +265,7 @@ export function Assistant({ user }: { user: string }) {
       {current && (
         <section className="agent-log" aria-label="工具记录">
           <strong className="agent-question">{current.label}</strong>
-          <Trace entries={current.entries} />
+          <Trace entries={current.entries} question={current.query.question} />
           <div className="row">
             <span role="status">{current.status}</span>
             {busy ? (
