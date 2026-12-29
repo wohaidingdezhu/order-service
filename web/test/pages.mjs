@@ -1,0 +1,105 @@
+// 用全新浏览器上下文读取本次构建，模拟 GitHub Pages 子路径。任何未打包的请求都算失败。
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const base = "https://shop.example.test/order-service/";
+const browser = await chromium.launch(
+  process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH }
+    : { channel: "chrome" },
+);
+try {
+  for (const width of [375, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 850 } });
+    page.setDefaultTimeout(6500);
+    const issues = [];
+    page.on("pageerror", (e) => issues.push(e.message));
+    await page.route("**/*", async (route) => {
+      const url = route.request().url();
+      const file = url.slice(base.length).split("#")[0] || "index.html";
+      if (
+        !url.startsWith(base) ||
+        !/^(index\.html|main-[A-Z0-9]+\.(js|css))$/.test(file)
+      ) {
+        issues.push("静态站出现非预期请求");
+        return route.abort();
+      }
+      await route.fulfill({
+        body: await readFile("dist/" + file),
+        contentType: file.endsWith("js")
+          ? "application/javascript"
+          : file.endsWith("css")
+            ? "text/css"
+            : "text/html; charset=utf-8",
+      });
+    });
+    await page.goto(base);
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const fits = async () =>
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+    const order = page.locator("article.order").first();
+    await click("加入购物车 咖啡杯");
+    await click("加入购物车 Go 实战手册");
+    await click("购物车 2 件");
+    await click("增加 咖啡杯");
+    await page.getByRole("checkbox").check();
+    await click("提交订单");
+    await order.getByText("合计 ¥108.80").waitFor();
+    for (const action of [
+      "模拟支付",
+      "模拟发货",
+      "确认收货",
+      "申请退货",
+      "模拟退款",
+    ]) {
+      const staff = action === "模拟发货" || action === "模拟退款";
+      if (staff) {
+        assert.equal(
+          await page.getByRole("button", { name: action, exact: true }).count(),
+          0,
+        );
+        await order
+          .getByText(action === "模拟发货" ? "去商户发货 →" : "去客服退款 →")
+          .click();
+        await page.locator(".workbench .order").waitFor();
+      }
+      await fits();
+      await click(action);
+      await click("确定" + action);
+      if (staff) await page.getByText("返回我的订单 →").click();
+      if (action === "确认收货")
+        await order.getByText(/演示积分 \+108/).waitFor();
+    }
+    await order.getByText(/演示积分 0/).waitFor();
+    await page.reload();
+    await order.locator("summary").click();
+    assert.equal(await order.locator(".events li").count(), 6);
+    for (const who of ["商户", "客服"])
+      assert.equal(
+        await order.locator(".events li").filter({ hasText: who }).count(),
+        1,
+      );
+    await click("切换账号");
+    await click("Bob");
+    await page.locator(".empty").waitFor();
+    await page.getByText("学习地图", { exact: true }).click();
+    await page.getByText("403 · 权限不足").waitFor();
+    await click("商户");
+    await page.getByText("200 · 允许处理").waitFor();
+    await click("模拟令牌过期");
+    await page.getByText("401 · 先刷新令牌").waitFor();
+    await click("刷新令牌");
+    await page.getByText("200 · 允许处理").waitFor();
+    await fits();
+    assert.deepEqual(issues, []);
+    await page.close();
+    console.log(width + "px 订单、角色、积分、账号隔离和学习实验通过");
+  }
+} finally {
+  await browser.close();
+}
