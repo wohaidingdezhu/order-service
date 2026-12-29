@@ -21,7 +21,7 @@
 
 ## 同步推进 · 文具店 AI 助手
 
-商店的只读实验由固定规则选择工具。进入 [已有的五节助手课程](https://wohaidingdezhu.github.io/study-go/#/basics/advanced?at=shop-model) 继续本机练习。下面是后续两个项目的验收路线，表格不代表功能已上线。
+[订单助手](assistant.md)按固定规则选择只读工具，已接入本机 SSE、停止与重查、工具记录、身份隔离和断流测试。进入 [已有的五节助手课程](https://wohaidingdezhu.github.io/study-go/#/basics/advanced?at=shop-model) 继续本机练习。下面是后续两个项目的验收路线，表格不代表功能已上线。
 
 | 项目 | 练习顺序 | 验收证据 |
 | --- | --- | --- |

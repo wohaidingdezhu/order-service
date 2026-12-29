@@ -1,4 +1,5 @@
 import { sessionFor } from "./session.mjs";
+import { pipeline } from "node:stream/promises";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
@@ -57,6 +58,7 @@ createServer(async (req, res) => {
     }
     const user = req.headers["x-shop-user"];
     const access = sessions.get(user);
+    const stream = pathname === "/v2/assistant/stream" && req.method === "POST";
     const allowed =
       req.method === "GET"
         ? /^\/(v1\/products|v2\/orders|v2\/tasks)$/
@@ -64,7 +66,7 @@ createServer(async (req, res) => {
     if (
       !access ||
       !["GET", "POST"].includes(req.method) ||
-      !allowed.test(pathname)
+      (!stream && !allowed.test(pathname))
     )
       return send(404, "{}");
     let body = "";
@@ -80,13 +82,19 @@ createServer(async (req, res) => {
     const headers = { "Content-Type": "application/json" };
     if (req.headers["idempotency-key"])
       headers["Idempotency-Key"] = req.headers["idempotency-key"];
+    // 代理转发 SSE 时保留流式边界，浏览器中断后也停止后端查询。
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    const timer = setTimeout(() => controller.abort(), 8000);
+    timer.unref();
+    res.once("close", () => clearTimeout(timer));
     const forward = (value) =>
       fetch(base + pathname + search, {
         method: req.method,
         headers: { ...headers, Authorization: "Bearer " + value },
         body: body || undefined,
         redirect: "error",
-        signal: AbortSignal.timeout(8000),
+        signal: controller.signal,
       });
     let result = await forward(token);
     // 仅在认证层拒绝请求时重建会话。业务冲突、403 和网络超时不自动重发。
@@ -94,10 +102,23 @@ createServer(async (req, res) => {
       await result.body?.cancel();
       result = await forward(await access(token));
     }
+    if (stream && result.ok && result.body) {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Frame-Options": "DENY",
+      });
+      await pipeline(result.body, res);
+      return;
+    }
     const source = result.headers.get("X-Catalog-Source");
     if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());
   } catch {
+    if (res.destroyed || res.headersSent) {
+      res.destroy();
+      return;
+    }
     send(
       502,
       JSON.stringify({

@@ -13,6 +13,7 @@ import (
 
 	"order-service/internal/controller/restapi/v2"
 	"order-service/internal/entity"
+	"order-service/internal/usecase/assistant"
 	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 )
@@ -35,7 +36,8 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 		c.JSON(200, gin.H{"status": "ready"})
 	})
 	if shop != nil {
-		v2.Register(registerSessions(router, tokens), *shop, respondError)
+		tools := assistant.Tools{Products: service.Products, Pending: shop.Repository.PendingSummary}
+		v2.Register(registerSessions(router, tokens), *shop, tools, respondError)
 	}
 	h := handler{service}
 	api := router.Group("/v1", authenticate(tokens))

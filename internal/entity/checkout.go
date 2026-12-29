@@ -79,3 +79,15 @@ type Task struct {
 	Total  int64      `json:"total_cents"`
 	Status string     `json:"status"`
 }
+
+// TaskQuery 的 After 是上一页最后展示的订单号。按单号查询与翻页互斥。
+type TaskQuery struct {
+	After int64
+	ID    int64
+	Limit int
+}
+
+type TaskPage struct {
+	Items []Task `json:"items"`
+	Next  int64  `json:"next_after"`
+}

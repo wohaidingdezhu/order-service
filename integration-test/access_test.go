@@ -3,9 +3,11 @@ package integration_test
 import (
 	"encoding/json"
 	"net/http/httptest"
-	"order-service/internal/session"
 	"strings"
 	"testing"
+
+	"order-service/internal/entity"
+	"order-service/internal/session"
 )
 
 var accounts = map[string]string{"alice": "a", "bob": "b", "merchant": "m", "support": "s"}
@@ -105,5 +107,48 @@ func TestRoleIsolation(t *testing.T) {
 		if !strings.Contains(rows, `"actor_role":"`+role+`"`) {
 			t.Fatal("订单记录缺少操作角色", role)
 		}
+	}
+}
+
+// 用足够多的待办复现第 25 笔无法通过工作台入口处理的问题。
+func TestTaskCursorAndLookup(t *testing.T) {
+	l := setup(t)
+	_, err := l.db.Exec(t.Context(), `INSERT INTO checkouts(owner_id,request_key,items,coupon,total_cents,status)
+        SELECT 'alice',i::text,'[]','','100',CASE WHEN i=26 THEN 'returning' ELSE 'paid' END
+        FROM generate_series(1,26) AS series(i) ORDER BY series.i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(u, q string) entity.TaskPage {
+		t.Helper()
+		var page entity.TaskPage
+		body := expect(t, l.auth("GET", "tasks"+q, l.access[u]), 200)
+		if err := json.Unmarshal(body, &page); err != nil || page.Items == nil {
+			t.Fatalf("响应错误 %v", err)
+		}
+		return page
+	}
+	a := read("m", "")
+	if len(a.Items) != 20 || a.Next != 20 || a.Items[0].ID != 1 {
+		t.Fatalf("第一页错误，结果数 %d，下一页游标 %d", len(a.Items), a.Next)
+	}
+	// 处理前页任务后，未处理的下一页不能因结果集缩短而漏单。
+	expect(t, l.checkout("m", "/1/ship", "", ""), 200)
+	b := read("m", "?after=20&limit=5")
+	if len(b.Items) != 5 || b.Items[0].ID != 21 || b.Next != 0 {
+		t.Fatal("游标跳行或产生多余空页")
+	}
+	if got := read("m", "?id=25"); len(got.Items) != 1 || got.Items[0].ID != 25 {
+		t.Fatal("无法直达第 25 笔")
+	}
+	if len(read("s", "?id=25").Items) != 0 || len(read("m", "?id=26").Items) != 0 || len(read("s", "?id=26").Items) != 1 {
+		t.Fatal("按编号查询越过角色范围")
+	}
+	if len(read("m", "?id=1").Items) != 0 {
+		t.Fatal("已处理任务仍可见")
+	}
+	expect(t, l.auth("GET", "tasks?id=25", l.access["a"]), 403)
+	for _, query := range []string{"id=", "id=0", "id=-1", "id=25&id=26", "after=0&id=1", "limit=0", "limit=51", "after=abc", "status=paid", "id=9223372036854775808"} {
+		expect(t, l.auth("GET", "tasks?"+query, l.access["m"]), 400)
 	}
 }

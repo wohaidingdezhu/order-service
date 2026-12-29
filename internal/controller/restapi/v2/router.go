@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"order-service/internal/entity"
+	"order-service/internal/usecase/assistant"
 	"order-service/internal/usecase/checkout"
 )
 
-func Register(group *gin.RouterGroup, service checkout.Service, fail func(*gin.Context, error)) {
+func Register(group *gin.RouterGroup, service checkout.Service, tools assistant.Tools, fail func(*gin.Context, error)) {
+	group.POST("/assistant/stream", stream(tools, fail))
 	group.POST("/orders", func(c *gin.Context) {
 		var b entity.Basket
 		keys := c.Request.Header.Values("Idempotency-Key")
@@ -51,14 +54,19 @@ func Register(group *gin.RouterGroup, service checkout.Service, fail func(*gin.C
 		}
 		c.JSON(200, page)
 	})
-	// 工作台只返回当前角色能处理的前 20 条任务，不接受外部指定买家或状态。
+	// 下单用户和状态不接受外部指定，工作台的角色从登录会话获取。
 	group.GET("/tasks", func(c *gin.Context) {
-		tasks, err := service.Tasks(c.Request.Context(), c.MustGet("actor").(entity.Actor))
+		q, err := taskQuery(c.Request.URL.RawQuery)
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		c.JSON(200, gin.H{"items": tasks})
+		page, err := service.Tasks(c.Request.Context(), c.MustGet("actor").(entity.Actor), q)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, page)
 	})
 	for _, action := range []string{"pay", "cancel", "ship", "receive", "return", "refund"} {
 		group.POST("/orders/:id/"+action, func(c *gin.Context) {
@@ -79,4 +87,39 @@ func Register(group *gin.RouterGroup, service checkout.Service, fail func(*gin.C
 			c.JSON(200, o)
 		})
 	}
+}
+
+// 未知、重复、空参数都明确报错，避免输入错误的单号后意外展示整个队列。
+func taskQuery(raw string) (entity.TaskQuery, error) {
+	q := entity.TaskQuery{Limit: 20}
+	values, err := url.ParseQuery(raw)
+	if err != nil || (values.Has("after") && values.Has("id")) {
+		return q, entity.ErrInvalid
+	}
+	for key, vs := range values {
+		if len(vs) != 1 {
+			return q, entity.ErrInvalid
+		}
+		n, err := strconv.ParseUint(vs[0], 10, 63)
+		if err != nil {
+			return q, entity.ErrInvalid
+		}
+		switch key {
+		case "id":
+			if n == 0 {
+				return q, entity.ErrInvalid
+			}
+			q.ID = int64(n)
+		case "after":
+			q.After = int64(n)
+		case "limit":
+			if n > 50 {
+				return q, entity.ErrInvalid
+			}
+			q.Limit = int(n)
+		default:
+			return q, entity.ErrInvalid
+		}
+	}
+	return q, nil
 }

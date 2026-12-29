@@ -12,8 +12,39 @@ type Task = {
   status: string;
 };
 
+function validID(s: string) {
+  return /^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s));
+}
+
 // 工作台与买家的订单列表分开加载。切换角色时重新挂载，旧任务和确认框不会带到下一个角色。
-export function Workbench({ role }: { role: string }) {
+export function Workbench({ role, params }: { role: string; params: string }) {
+  const search = new URLSearchParams(params);
+  const lookup = search.get("id") ?? "";
+  const invalid =
+    !!params && (!validID(lookup) || Array.from(search).length !== 1);
+  const [input, edit] = useState(lookup),
+    [hint, warn] = useState("");
+  const [history, move] = useState([0]),
+    [next, setNext] = useState(0);
+  const after = history[history.length - 1];
+  function locate() {
+    const id = input.trim().replace(/^#/, "");
+    if (!validID(id)) {
+      warn("请输入有效的正整数订单号。");
+      return;
+    }
+    warn("");
+    if (id === lookup && !invalid) void load();
+    else location.hash = role + "?id=" + id;
+  }
+  function jump(stack: number[]) {
+    report("");
+    setNext(0);
+    setTasks([]);
+    wait(true);
+    move(stack);
+    window.scrollTo(0, 0);
+  }
   const ship = role === "merchant",
     label = ship ? "模拟发货" : "模拟退款";
   const [tasks, setTasks] = useState<Task[]>([]),
@@ -26,11 +57,22 @@ export function Workbench({ role }: { role: string }) {
   const sequence = useRef(0);
   async function load() {
     const id = ++sequence.current;
+    if (invalid) {
+      fail("订单链接无效，请检查单号或返回全部待办。");
+      wait(false);
+      return;
+    }
     wait(true);
     try {
-      const list = await client(role, "/tasks", null, "");
+      const list = await client(
+        role,
+        "/tasks",
+        lookup ? { id: Number(lookup) } : { after, limit: 10 },
+        "",
+      );
       if (sequence.current === id) {
         setTasks(list.items);
+        setNext(list.next_after);
         fail("");
       }
     } catch (e) {
@@ -52,7 +94,7 @@ export function Workbench({ role }: { role: string }) {
       window.removeEventListener("storage", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [after]);
   useEffect(() => {
     if (target) dialog.current?.showModal();
     else dialog.current?.close();
@@ -98,9 +140,34 @@ export function Workbench({ role }: { role: string }) {
           客服 · 待退款
         </a>
       </div>
+      <form
+        className="desk-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          locate();
+        }}
+      >
+        <input
+          type="search"
+          inputMode="numeric"
+          placeholder="输入订单号"
+          aria-label="查找待办订单号"
+          value={input}
+          onChange={(e) => {
+            edit(e.target.value);
+            warn("");
+          }}
+          maxLength={20}
+        />
+        <button className="secondary" disabled={busy} type="submit">
+          查找
+        </button>
+        {params && <a href={"#" + role}>全部待办</a>}
+      </form>
+      {hint && <p role="alert">{hint}</p>}
       <p>
-        当前演示{ship ? "商户" : "客服"}身份，显示全店最早的 20 笔
-        {ship ? "已支付" : "退货中"}订单。操作仅用于练习。
+        {ship ? "商户只能处理已支付的订单。" : "客服只能处理退货中的订单。"}
+        {!params && "按订单号从小到大排列，每页 10 笔。"}仅供演示。
       </p>
       {message && (
         <div className="desk-result" role="status">
@@ -141,6 +208,15 @@ export function Workbench({ role }: { role: string }) {
             </div>
           </article>
         ))
+      ) : lookup ? (
+        message ? null : (
+          <div className="empty">
+            当前角色没有这笔待办，可能已经处理。{" "}
+            <a href={"#" + role}>查看全部待办 →</a>
+          </div>
+        )
+      ) : after ? (
+        <div className="empty">本页任务已处理完，请返回上一页。</div>
       ) : (
         <div className="empty">
           暂无{ship ? "待发货" : "待退款"}订单。
@@ -148,6 +224,25 @@ export function Workbench({ role }: { role: string }) {
             ? "完成模拟支付后，订单会出现在这里。"
             : "买家确认收货并申请退货后，订单会出现在这里。"}{" "}
           <a href="#orders">查看我的订单 →</a>
+        </div>
+      )}
+      {!lookup && (after > 0 || next > 0) && (
+        <div className="row pagination">
+          <button
+            className="secondary"
+            disabled={busy || loading || !after}
+            onClick={() => jump(history.slice(0, -1))}
+          >
+            上一页
+          </button>
+          <span>第 {history.length} 页</span>
+          <button
+            className="secondary"
+            disabled={busy || loading || !next || !!error}
+            onClick={() => jump([...history, next])}
+          >
+            下一页
+          </button>
         </div>
       )}
       <dialog

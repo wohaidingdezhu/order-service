@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Assistant } from "./Assistant";
 import { AccessLab } from "./AccessLab";
 import { CacheLab } from "./CacheLab";
 import { DeliveryLab } from "./DeliveryLab";
@@ -128,18 +129,10 @@ function Trace({ step }: { step: number }) {
     </>
   );
 }
-export function Learn({
-  products,
-  pending,
-}: {
-  products: { name: string; stock: number }[];
-  pending: number;
-}) {
+export function Learn({ user }: { user: string }) {
   const [step, go] = useState(0),
-    [qty, set] = useState(2),
-    [tool, run] = useState("");
+    [qty, set] = useState(2);
   const [title, desc, code, err, path] = steps[step];
-  const info = products.find((p) => p.name === tool);
   return (
     <section className="learn">
       <h1>从变量到一笔订单</h1>
@@ -223,28 +216,7 @@ export function Learn({
       <AccessLab />
       <CacheLab local={__LOCAL__} />
       <DeliveryLab />
-      <article className="lesson">
-        <h2>Agent 实验 · 只读工具</h2>
-        <p>
-          选择问题，观察工具、输入和结果。这里用固定规则演示工具选择，只读取当前页面数据，未调用大模型。
-        </p>
-        <div className="tabs">
-          <button onClick={() => run("咖啡杯")}>咖啡杯还有几只？</button>
-          <button onClick={() => run("orders")}>我有几笔待支付订单？</button>
-          <button onClick={() => run("deny")}>替我付款</button>
-        </div>
-        {tool && (
-          <pre>
-            {tool === "deny"
-              ? "权限检查 → 已拒绝写操作。请在「我的订单」中自行确认。"
-              : info
-                ? '查询库存 → getStock("GO-MUG") → ' + info.stock + " 件"
-                : tool === "orders"
-                  ? '当前账号 → countOrders("pending") → ' + pending + " 笔"
-                  : "暂时无法读取库存"}
-          </pre>
-        )}
-      </article>
+      <Assistant user={user} />
       <div className="links">
         <a href="https://wohaidingdezhu.github.io/study-go/#/basics/go?at=p03">
           第 3 集 · 声明变量与重新赋值 ↗

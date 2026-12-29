@@ -50,6 +50,17 @@ try {
     await page.getByRole("checkbox").check();
     await click("提交订单");
     await order.getByText("合计 ¥108.80").waitFor();
+    await page.getByText("订单助手", { exact: true }).click();
+    await click("查库存和待付款");
+    await click("停止查询");
+    await page.getByText(/已停止/).waitFor();
+    await click("重新查询 · 咖啡杯");
+    await page.getByText("查询完成", { exact: true }).waitFor();
+    await page.getByText("待支付 1 笔，合计 ¥108.80。").waitFor();
+    await fits();
+    await click("替我付款");
+    await page.getByText(/助手没有支付权限/).waitFor();
+    await page.getByText("← 我的订单").click();
     for (const action of [
       "模拟支付",
       "模拟发货",
@@ -67,6 +78,10 @@ try {
           .getByText(action === "模拟发货" ? "去商户发货 →" : "去客服退款 →")
           .click();
         await page.locator(".workbench .order").waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          (action === "模拟发货" ? "#merchant" : "#support") + "?id=1",
+        );
       }
       await fits();
       await click(action);
@@ -96,6 +111,31 @@ try {
     await click("刷新令牌");
     await page.getByText("200 · 允许处理").waitFor();
     await fits();
+    // 当前浏览器上下文只属于本次测试，用 25 笔合成待办覆盖首屏之外的单号。
+    await page.evaluate(() => {
+      const key = "shiwu-store-v1";
+      const db = JSON.parse(localStorage.getItem(key));
+      db.orders = Array.from({ length: 25 }, (_, i) => ({
+        ...db.orders[0],
+        id: 25 - i,
+        status: "paid",
+      }));
+      localStorage.setItem(key, JSON.stringify(db));
+    });
+    await page.getByText("工作台", { exact: true }).click();
+    await page.getByText("订单 #1", { exact: true }).waitFor();
+    await click("下一页");
+    await page.getByText("订单 #11", { exact: true }).waitFor();
+    await page.getByRole("searchbox").fill("#25");
+    await click("查找");
+    await page.getByText("订单 #25", { exact: true }).waitFor();
+    await page.reload();
+    await page.getByText("订单 #25", { exact: true }).waitFor();
+    assert.equal(await page.locator(".workbench .order").count(), 1);
+    await fits();
+    await page.getByRole("searchbox").fill("0");
+    await click("查找");
+    await page.getByRole("alert").waitFor();
     assert.deepEqual(issues, []);
     await page.close();
     console.log(width + "px 订单、角色、积分、账号隔离和学习实验通过");

@@ -146,3 +146,25 @@ test("买家不能自行发货或退款，工作台只返回职责内的任务",
     ["buyer", "buyer", "merchant", "buyer", "buyer", "support"],
   );
 });
+
+test("第 25 笔待办可以直达，前页发生变化不会丢掉下一页首项", () => {
+  const db = initial();
+  db.orders = Array.from({ length: 25 }, (_, i) => ({
+    id: 25 - i,
+    status: "paid",
+    items: [],
+    total_cents: 100,
+  }));
+  const tasks = (q) => transact(db, "merchant", "/tasks", q);
+  assert.equal(tasks().next_after, 20);
+  transact(db, "merchant", "/orders/1/ship");
+  assert.deepEqual(
+    tasks({ after: 20, limit: 5 }).items.map((o) => o.id),
+    [21, 22, 23, 24, 25],
+  );
+  assert.equal(tasks({ after: 20, limit: 5 }).next_after, 0);
+  assert.equal(tasks({ id: 25 }).items[0].id, 25);
+  assert.equal(transact(db, "support", "/tasks", { id: 25 }).items.length, 0);
+  assert.throws(() => tasks({ id: 0 }));
+  assert.throws(() => tasks({ id: 25, after: 0 }));
+});

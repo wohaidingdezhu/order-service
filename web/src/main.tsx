@@ -4,6 +4,7 @@ import { Art, Scene, Icon } from "./art";
 import { catalog, meta } from "./catalog.mjs";
 import { api, demo } from "./store.mjs";
 import { Workbench } from "./Workbench";
+import { Assistant } from "./Assistant";
 import { Learn } from "./learn";
 import "./style.css";
 
@@ -159,7 +160,13 @@ function App({
   user: string;
   switchUser: (s: string) => void;
 }) {
-  const [page, setPage] = useState(location.hash.slice(1) || "shop");
+  const [route, setRoute] = useState(location.hash.slice(1));
+  const [name] = route.split("?", 1);
+  const params = route.slice(name.length + 1);
+  const page =
+    Object.hasOwn(pages, name) || name === "support" || name === "assistant"
+      ? name
+      : "shop";
   const desk = page === "merchant" || page === "support";
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -193,14 +200,9 @@ function App({
     try {
       const [items, list] = await Promise.all([
         client(user, "/products", null, ""),
-        page === "shop"
+        page !== "orders"
           ? null
-          : client(
-              user,
-              "/orders",
-              page === "learn" ? { limit: 1 } : { limit: 10, before, status },
-              "",
-            ),
+          : client(user, "/orders", { limit: 10, before, status }, ""),
       ]);
       if (id !== sequence.current) return;
       setProducts(
@@ -224,12 +226,10 @@ function App({
   useEffect(() => {
     const navigate = () => {
       const route = location.hash.slice(1);
-      setPage(
-        Object.hasOwn(pages, route) || route === "support" ? route : "shop",
-      );
+      setRoute(route);
       changeFilter("");
       open("");
-      if (route === "merchant" || route === "support") say("");
+      if (/^(merchant|support|assistant)(\?|$)/.test(route)) say("");
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", navigate);
@@ -367,7 +367,11 @@ function App({
                 key={id}
                 href={"#" + id}
                 className={
-                  page === id || (desk && id === "merchant") ? "active" : ""
+                  page === id ||
+                  (desk && id === "merchant") ||
+                  (page === "assistant" && id === "orders")
+                    ? "active"
+                    : ""
                 }
               >
                 {title}
@@ -410,13 +414,21 @@ function App({
           </p>
         )}
         {desk ? (
-          <Workbench key={page} role={page} />
+          <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "learn" ? (
-          <Learn products={products} pending={counts.pending || 0} />
+          <Learn user={user} />
+        ) : page === "assistant" ? (
+          <section className="learn">
+            <a href="#orders">← 我的订单</a>
+            <Assistant user={user} />
+          </section>
         ) : page === "orders" ? (
           <>
             <div className="row">
               <h1>我的订单</h1>
+              <a className="desk-link" href="#assistant">
+                订单助手
+              </a>
               <button className="secondary" onClick={load}>
                 刷新订单
               </button>
@@ -467,12 +479,12 @@ function App({
                       </small>
                     )}
                     {o.status === "paid" && (
-                      <a className="desk-link" href="#merchant">
+                      <a className="desk-link" href={"#merchant?id=" + o.id}>
                         去商户发货 →
                       </a>
                     )}
                     {o.status === "returning" && (
-                      <a className="desk-link" href="#support">
+                      <a className="desk-link" href={"#support?id=" + o.id}>
                         去客服退款 →
                       </a>
                     )}

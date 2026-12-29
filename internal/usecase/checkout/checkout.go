@@ -11,8 +11,9 @@ import (
 )
 
 type Repository interface {
+	PendingSummary(context.Context, string) (int64, int64, error)
 	Create(context.Context, string, string, entity.Basket) (entity.Checkout, bool, error)
-	PendingTasks(context.Context, string) ([]entity.Task, error)
+	PendingTasks(context.Context, string, entity.TaskQuery) (entity.TaskPage, error)
 	Change(context.Context, entity.Actor, int64, string) (entity.Checkout, error)
 	List(context.Context, string, int64, string, int) (entity.CheckoutPage, error)
 }
@@ -63,10 +64,13 @@ func (s Service) Apply(ctx context.Context, actor entity.Actor, id int64, action
 	return s.Repository.Change(ctx, actor, id, action)
 }
 
-func (s Service) Tasks(ctx context.Context, actor entity.Actor) ([]entity.Task, error) {
+func (s Service) Tasks(ctx context.Context, actor entity.Actor, q entity.TaskQuery) (entity.TaskPage, error) {
 	status := actor.TaskStatus()
 	if status == "" {
-		return nil, entity.ErrForbidden
+		return entity.TaskPage{}, entity.ErrForbidden
 	}
-	return s.Repository.PendingTasks(ctx, status)
+	if q.Limit < 1 || q.Limit > 50 || q.After < 0 || q.ID < 0 || (q.After > 0 && q.ID > 0) {
+		return entity.TaskPage{}, entity.ErrInvalid
+	}
+	return s.Repository.PendingTasks(ctx, status, q)
 }

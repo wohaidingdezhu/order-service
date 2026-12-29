@@ -60,18 +60,34 @@ export function transact(db, owner, path, body, key) {
   if (path === "/tasks") {
     if (!staff) throw Error("当前角色无权查看待办");
     const status = owner === "merchant" ? "paid" : "returning";
-    return {
-      items: db.orders
-        .filter((o) => o.status === status)
-        .slice(-20)
-        .reverse()
-        .map(({ id, items, total_cents, status }) => ({
-          id,
-          items,
-          total_cents,
-          status,
-        })),
-    };
+    const { after = 0, id = 0, limit = 20 } = body ?? {};
+    if (
+      ![after, id, limit].every(Number.isSafeInteger) ||
+      after < 0 ||
+      id < 0 ||
+      limit < 1 ||
+      limit > 50 ||
+      (id && after) ||
+      (body &&
+        (Object.keys(body).some((k) => !["after", "id", "limit"].includes(k)) ||
+          ("id" in body && (!id || "after" in body))))
+    )
+      throw Error("请检查单号与分页参数");
+    // 演示库按新到旧保存。由末尾向前扫描，最多构造一页结果，不复制整段历史。
+    const items = [];
+    for (let i = db.orders.length - 1; i >= 0; i--) {
+      const o = db.orders[i];
+      if (o.status !== status || o.id <= after || (id && o.id !== id)) continue;
+      if (items.length === limit) return { items, next_after: items.at(-1).id };
+      items.push({
+        id: o.id,
+        items: o.items,
+        total_cents: o.total_cents,
+        status: o.status,
+      });
+      if (id) break;
+    }
+    return { items, next_after: 0 };
   }
   if (staff && !path.startsWith("/orders/"))
     throw Error("当前角色无权执行此操作");
@@ -208,7 +224,7 @@ export async function api(owner, path, body, key) {
     if (!response.ok) throw Error(data.message || "请求失败");
     return data;
   };
-  if (path !== "/orders") return fetchPage("");
+  if (path !== "/orders" && path !== "/tasks") return fetchPage("");
   // 状态计数由数据库统一返回，不需要为了标签数字拉取整段历史。
   return fetchPage("?" + new URLSearchParams(body).toString());
 }

@@ -148,13 +148,29 @@ func record(ctx context.Context, tx pgx.Tx, o entity.Checkout, actor entity.Role
 	return err
 }
 
-func (s Store) PendingTasks(ctx context.Context, status string) ([]entity.Task, error) {
-	rows, err := s.DB.Query(ctx, `SELECT id,items,total_cents,status FROM checkouts
-        WHERE status IN ('paid','returning') AND status=$1 ORDER BY id LIMIT 20`, status)
-	if err != nil {
-		return nil, err
+// 两条查询共用角色过滤。按编号查也不能绕过状态限制，参数始终由 pgx 绑定。
+func (s Store) PendingTasks(ctx context.Context, status string, q entity.TaskQuery) (entity.TaskPage, error) {
+	const base = `SELECT id,items,total_cents,status FROM checkouts
+        WHERE status IN ('paid','returning') AND status=$1 AND `
+	predicate, value := "id>$2", q.After
+	if q.ID > 0 {
+		predicate, value = "id=$2", q.ID
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Task])
+	rows, err := s.DB.Query(ctx, base+predicate+" ORDER BY id LIMIT $3", status, value, q.Limit+1)
+	if err != nil {
+		return entity.TaskPage{}, err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[entity.Task])
+	if err != nil {
+		return entity.TaskPage{}, err
+	}
+	page := entity.TaskPage{Items: items}
+	// 多读一条来判断有无下一页。游标必须取最后展示的行，否则下一页会少一条。
+	if len(items) > q.Limit {
+		page.Items = items[:q.Limit]
+		page.Next = items[q.Limit-1].ID
+	}
+	return page, nil
 }
 
 func (s Store) Change(ctx context.Context, actor entity.Actor, id int64, action string) (entity.Checkout, error) {
@@ -238,4 +254,12 @@ func (s Store) Schedule(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+// PendingSummary 只返回当前账号未过期的待支付笔数和金额。定时关单前也不计入过期订单。
+func (s Store) PendingSummary(ctx context.Context, owner string) (int64, int64, error) {
+	var count, cents int64
+	err := s.DB.QueryRow(ctx, `SELECT count(*),coalesce(sum(total_cents),0)::bigint
+        FROM checkouts WHERE owner_id=$1 AND status='pending' AND expires_at>now()`, owner).Scan(&count, &cents)
+	return count, cents, err
 }

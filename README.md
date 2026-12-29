@@ -4,6 +4,8 @@
 
 **在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
+**订单助手**　在[助手页面](https://wohaidingdezhu.github.io/order-service/#assistant)查库存和待支付金额，可以停止、重查或测试支付拒绝。本机使用 Go SSE 和只读工具，Pages 使用浏览器模拟。两者均为固定规则。[调用链与 10 万行查询计划实验](docs/assistant.md)包含中文代码导读、运行命令和预期结果。
+
 **角色与会话**　[权限实验和 JWT 调用链](docs/access.md)覆盖买家隔离、商户发货和客服退款。直接调用 v2 接口时需先换取会话，v1 保留原有教学凭证。
 
 **本地联调**　建议使用 Node 24、Go 1.27 和 Docker Compose。在项目根目录运行 `make dev`，另开终端从项目根目录启动前端。
