@@ -15,8 +15,10 @@ import (
 
 	v1 "order-service/internal/controller/restapi/v1"
 	"order-service/internal/infrastructure/catalog"
+	"order-service/internal/infrastructure/ollama"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/assistant"
 	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 	"order-service/migrations"
@@ -85,9 +87,13 @@ func Run(ctx context.Context, args []string) error {
 	finished := make(chan struct{})
 	go func() { defer close(finished); shop.Schedule(worker) }()
 	defer func() { stop(); <-finished }()
-	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop})
+	var rank assistant.Rank
+	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
+		rank = ollama.Rank
+	}
+	router := v1.New(service, ready, tokens, &checkout.Service{Repository: shop}, rank)
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
-		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+		ReadTimeout: 5 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)
 }
 

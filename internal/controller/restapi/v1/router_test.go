@@ -14,7 +14,7 @@ import (
 
 func TestGuard(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	router := New(order.New(nil), func(context.Context) error { return errors.New("db unavailable") }, map[string]string{"alice": "test-token"}, nil)
+	router := New(order.New(nil), func(context.Context) error { return errors.New("db unavailable") }, map[string]string{"alice": "test-token"}, nil, nil)
 	for _, tc := range []struct {
 		name, method, path, token, body string
 		status                          int

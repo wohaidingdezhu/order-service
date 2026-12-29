@@ -1,18 +1,61 @@
 import { useEffect, useRef, useState } from "react";
 import { queryAPI, queryDemo } from "./assistant.mjs";
+import { interpret } from "./guide.mjs";
 import { catalog, meta } from "./catalog.mjs";
+import topics from "../../internal/usecase/assistant/topics.json";
 
 declare const __LOCAL__: boolean;
-type Entry = { kind: string; text: string; source?: string };
-type Query = { intent: string; sku?: string };
-const ask = __LOCAL__ ? queryAPI : queryDemo;
+type Entry = { kind: string; text: string; source?: string; topic?: string };
+type Query = {
+  intent: string;
+  sku?: string;
+  question?: string;
+  topic?: string;
+};
+type Turn = {
+  label: string;
+  query: Query;
+  entries: Entry[];
+  status: string;
+  completed: boolean;
+};
+const docs = "https://github.com/wohaidingdezhu/order-service/blob/main/docs/";
+
+function Trace({ entries }: { entries: Entry[] }) {
+  let count = 0;
+  return (
+    <>
+      {entries.map((e, i) => {
+        // 链接只能来自打包进应用的资料映射，外部返回的文本不能指定 URL。
+        const topic = topics.find((t) => t.id === e.topic);
+        return (
+          <div key={i} className={"agent-" + e.kind}>
+            <small>{e.kind === "tool" ? "调用 " + ++count : e.source}</small>
+            <span>{e.text}</span>
+            {topic && (
+              <a
+                className="guide-link"
+                href={docs + topic.doc}
+                target="_blank"
+                rel="noreferrer"
+              >
+                依据 · {topic.title} ↗
+              </a>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
 
 export function Assistant({ user }: { user: string }) {
   const [sku, pick] = useState("GO-MUG");
-  const [last, setLast] = useState<Query | null>(null);
-  const [events, setEvents] = useState<Entry[]>([]);
-  const [status, show] = useState(""),
-    [busy, lock] = useState(false);
+  const [input, edit] = useState(""),
+    [hint, warn] = useState("");
+  const [current, setCurrent] = useState<Turn | null>(null);
+  const [history, remember] = useState<Turn[]>([]);
+  const [busy, lock] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -21,42 +64,68 @@ export function Assistant({ user }: { user: string }) {
     },
     [],
   );
+
+  // 记忆只存在当前组件中。取消、拒绝、错误不成为下次追问的依据。
+  const previous = [...history, current].reverse().find((t) => t?.completed);
+  const topic = previous?.entries.find((e) => e.topic)?.topic;
   function stop() {
     active.current?.abort();
     active.current = null;
     lock(false);
-    show("已停止，下方只保留停止前收到的内容。");
+    setCurrent(
+      (t) =>
+        t && {
+          ...t,
+          completed: false,
+          status: "已停止，只保留停止前收到的内容。",
+        },
+    );
   }
-  async function run(q: Query) {
+  function clear() {
+    stop();
+    setCurrent(null);
+    remember([]);
+    edit("");
+    warn("");
+    pick("GO-MUG");
+  }
+  async function run(query: Query, label: string, retry = false) {
     active.current?.abort();
+    if (!retry && current) remember((old) => [...old, current].slice(-5));
     const c = new AbortController();
     active.current = c;
-    setLast(q);
-    setEvents([]);
+    warn("");
     lock(true);
-    show("查询中…");
-    const timer = setTimeout(() => c.abort(), 10000);
+    if (query.sku) pick(query.sku);
+    setCurrent({
+      query,
+      label,
+      entries: [],
+      status: "查询中…",
+      completed: false,
+    });
+    const timer = setTimeout(() => c.abort(), 20000);
     try {
-      await ask(
-        user,
-        q,
-        (e: Entry) => {
-          if (active.current !== c || c.signal.aborted) return;
-          if (e.kind === "done") show(e.text);
-          else if (e.kind === "denied") show(e.text);
-          else setEvents((old) => [...old, e]);
-        },
-        c.signal,
-      );
+      const receive = (e: Entry) => {
+        if (active.current !== c || c.signal.aborted) return;
+        setCurrent((t) => {
+          if (!t) return t;
+          if (e.kind === "done" || e.kind === "denied")
+            return { ...t, status: e.text, completed: e.kind === "done" };
+          return { ...t, entries: [...t.entries, e] };
+        });
+      };
+      if (__LOCAL__) await queryAPI(user, query, receive, c.signal);
+      else await queryDemo(user, query, receive, c.signal, topics);
     } catch (e) {
-      if (active.current === c)
-        show(
-          c.signal.aborted
-            ? "请求超时，请重新查询。"
-            : e instanceof Error
-              ? e.message
-              : "查询失败",
-        );
+      if (active.current === c) {
+        const status = c.signal.aborted
+          ? "请求超时，请重新查询。"
+          : e instanceof Error
+            ? e.message
+            : "查询失败";
+        setCurrent((t) => t && { ...t, status, completed: false });
+      }
     } finally {
       clearTimeout(timer);
       if (active.current === c) {
@@ -65,18 +134,107 @@ export function Assistant({ user }: { user: string }) {
       }
     }
   }
+
+  function send(text: string) {
+    if (busy) return;
+    try {
+      const q = interpret(text, { sku: previous?.query.sku, topic });
+      edit("");
+      void run(q, text.trim());
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "请重新输入问题");
+    }
+  }
+
   return (
     <article className="lesson assistant">
       <div className="row">
-        <h2>订单助手 · 只读工具</h2>
+        <h2>订单助手</h2>
         <span className="agent-mode">
           {__LOCAL__ ? "本机 SSE" : "浏览器模拟"}
         </span>
       </div>
       <p>
-        当前买家 {user === "bob" ? "Bob" : "Alice"}
-        。按固定规则调用工具，不接入大模型。选一件商品，观察每步调用和数据来源。
+        {user === "bob" ? "Bob" : "Alice"}，可以查库存、待付款，或问商店规则。
+        {__LOCAL__
+          ? "本机开启模型后，可对多条资料进行重排。"
+          : "当前使用离线资料，不会发送你的问题。"}
       </p>
+      <form
+        className="agent-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(input);
+        }}
+      >
+        <input
+          maxLength={120}
+          aria-label="输入问题"
+          autoComplete="off"
+          placeholder="例如，退款后积分怎么算？"
+          value={input}
+          onChange={(e) => {
+            edit(e.target.value);
+            warn("");
+          }}
+        />
+        <button className="primary" disabled={busy || !input.trim()}>
+          发送
+        </button>
+      </form>
+      {hint && <p role="alert">{hint}</p>}
+      <div className="agent-suggestions">
+        {["满减券怎么用？", "退款后积分怎么算？", "多久付款？"].map((s) => (
+          <button key={s} disabled={busy} onClick={() => send(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      {history.length > 0 && (
+        <details className="agent-history">
+          <summary>前面的对话 · {history.length} 轮</summary>
+          {history.map((turn, i) => (
+            <div key={i} className="history-entry">
+              <b>{turn.label}</b>
+              <Trace entries={turn.entries} />
+              {!turn.completed && <span>{turn.status}</span>}
+            </div>
+          ))}
+        </details>
+      )}
+      {current && (
+        <section className="agent-log" aria-label="工具记录">
+          <strong className="agent-question">{current.label}</strong>
+          <Trace entries={current.entries} />
+          <div className="row">
+            <span role="status">{current.status}</span>
+            {busy ? (
+              <button className="secondary" onClick={stop}>
+                停止查询
+              </button>
+            ) : (
+              <button
+                className="secondary"
+                onClick={() => run(current.query, current.label, true)}
+              >
+                重新查询
+                {current.query.sku ? " · " + meta[current.query.sku].name : ""}
+              </button>
+            )}
+          </div>
+          {!busy && current.completed && topic && !current.query.topic && (
+            <button className="ask-example" onClick={() => send("举个例子")}>
+              追问 · 举个例子 →
+            </button>
+          )}
+        </section>
+      )}
+      {current && (
+        <div className="row agent-memory">
+          <small>仅本页保留最近 6 轮，离开后清空</small>
+          <button onClick={clear}>清空对话</button>
+        </div>
+      )}
       <div className="agent-pick">
         <select
           aria-label="选择查询商品"
@@ -93,65 +251,60 @@ export function Assistant({ user }: { user: string }) {
         <button
           className="primary"
           disabled={busy}
-          onClick={() => run({ intent: "overview", sku })}
+          onClick={() =>
+            run(
+              { intent: "overview", sku },
+              meta[sku].name + "库存和我的待付款",
+            )
+          }
         >
           查库存和待付款
         </button>
       </div>
       <div className="tabs">
-        <button disabled={busy} onClick={() => run({ intent: "stock", sku })}>
+        <button
+          disabled={busy}
+          onClick={() =>
+            run({ intent: "stock", sku }, meta[sku].name + "还有多少？")
+          }
+        >
           只查库存
         </button>
-        <button disabled={busy} onClick={() => run({ intent: "pending" })}>
+        <button
+          disabled={busy}
+          onClick={() => run({ intent: "pending" }, "我的待付款")}
+        >
           我的待付款
         </button>
-        <button disabled={busy} onClick={() => run({ intent: "pay" })}>
+        <button
+          disabled={busy}
+          onClick={() => run({ intent: "pay" }, "替我付款")}
+        >
           替我付款
         </button>
       </div>
-      {last && (
-        <section className="agent-log" aria-label="工具记录">
-          {events.map((e, i) => (
-            <div key={i} className={"agent-" + e.kind}>
-              <small>
-                {e.kind === "tool"
-                  ? "调用 " + (Math.floor(i / 2) + 1)
-                  : e.source}
-              </small>
-              <span>{e.text}</span>
-            </div>
-          ))}
-          <div className="row">
-            <span role="status">{status}</span>
-            {busy ? (
-              <button className="secondary" onClick={stop}>
-                停止查询
-              </button>
-            ) : (
-              <button className="secondary" onClick={() => run(last)}>
-                重新查询{last.sku ? " · " + meta[last.sku].name : ""}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
       <details>
-        <summary>为什么可以查订单，却不能付款？</summary>
+        <summary>追问怎么找到上一轮资料？</summary>
         <p>
-          助手只拿到库存和待付款汇总两个查询函数。买家身份从会话读取，不能在工具参数里改成别人的账号。单独隐藏支付按钮仍然可能让写入请求通过。
+          依次问“满减券怎么用”和“举个例子”。第二次只带上一个已完成回答的主题编号，找到同一条资料的示例。中途取消不会把半截结果当作回答。
         </p>
         <pre>
           {
-            "// 每完成一步就检查请求是否已经取消。\nif err := ctx.Err(); err != nil {\n    return err // 不再执行下一次查询\n}"
+            '// 主题编号必须存在于公开资料库。\nif item := findTopic(q.Topic); item != nil {\n    return emit(Event{Kind: "result", Text: item.Example})\n}'
           }
         </pre>
         <p>
-          运行 <code>go test -race ./internal/usecase/assistant</code>
-          ，观察取消后第二个工具是否被跳过。
+          常见错误是信任模型生成的任意链接。页面只从项目资料列表取出处。运行{" "}
+          <code>go test -v ./internal/usecase/assistant</code> 对照检索测试。
         </p>
-        <a href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/assistant.md">
-          查看 SSE 调用链和测试 ↗
-        </a>
+        <a href={docs + "assistant.md"}>查看多轮查询和工具调用链 ↗</a>
+      </details>
+      <details>
+        <summary>为什么可以查订单，却不能付款？</summary>
+        <p>
+          助手只能读取商品、当前买家的待付款汇总和公开资料。身份来自登录会话，模型不能修改账号或调用支付功能。切换买家后，新账号看不到前一个买家的对话。
+        </p>
+        <a href={docs + "access.md"}>查看权限与账号隔离 ↗</a>
       </details>
     </article>
   );

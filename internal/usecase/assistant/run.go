@@ -5,23 +5,29 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"order-service/internal/entity"
 	"order-service/internal/repo"
 )
 
-// Tools 仅注入两个查询函数。即使交易接口允许买家支付，助手仍然不能支付。
+// Tools 只注入查询函数和可选的资料重排函数，助手无法修改订单。
 type Tools struct {
+	Rank     Rank
 	Products func(context.Context) (repo.Catalog, error)
 	Pending  func(context.Context, string) (int64, int64, error)
 }
 
 type Query struct {
-	Intent string `json:"intent"`
-	SKU    string `json:"sku"`
+	Question string `json:"question,omitempty"`
+	Topic    string `json:"topic,omitempty"`
+	Intent   string `json:"intent"`
+	SKU      string `json:"sku"`
 }
 
 type Event struct {
+	Topic  string `json:"topic,omitempty"`
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`
 	Source string `json:"source,omitempty"`
@@ -33,6 +39,24 @@ var sku = regexp.MustCompile(`^[A-Z0-9-]{1,32}$`)
 func (q Query) Validate(actor entity.Actor) error {
 	if !actor.Allows("list") {
 		return entity.ErrForbidden
+	}
+	if q.Intent == "guide" {
+		if q.SKU != "" {
+			return entity.ErrInvalid
+		}
+		if q.Topic != "" {
+			if findTopic(q.Topic) != nil && q.Question == "" {
+				return nil
+			}
+			return entity.ErrInvalid
+		}
+		if strings.TrimSpace(q.Question) == "" || utf8.RuneCountInString(q.Question) > 120 {
+			return entity.ErrInvalid
+		}
+		return nil
+	}
+	if q.Question != "" || q.Topic != "" {
+		return entity.ErrInvalid
 	}
 	switch q.Intent {
 	case "stock", "overview":
@@ -52,17 +76,24 @@ func (t Tools) Run(ctx context.Context, actor entity.Actor, q Query, write func(
 	if err := q.Validate(actor); err != nil {
 		return err
 	}
-	emit := func(kind, text, source string) error {
+	send := func(e Event) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := write(Event{kind, text, source}); err != nil {
+		if err := write(e); err != nil {
 			return err
 		}
 		return ctx.Err()
 	}
+	emit := func(kind, text, source string) error { return send(Event{Kind: kind, Text: text, Source: source}) }
+	if q.Intent == "guide" {
+		if err := t.guide(ctx, q, send); err != nil {
+			return err
+		}
+		return emit("done", "查询完成", "")
+	}
 	if q.Intent == "pay" {
-		return emit("denied", "助手没有支付权限。请前往我的订单核对金额并自行确认。", "")
+		return emit("denied", "助手没有支付权限，也不能代为下单、取消、发货、收货或退款。请在对应业务页面核对并自行确认。", "")
 	}
 	if q.Intent == "stock" || q.Intent == "overview" {
 		if err := emit("tool", "getStock("+q.SKU+")", ""); err != nil {

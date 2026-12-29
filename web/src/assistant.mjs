@@ -1,3 +1,4 @@
+import { guideEvents } from "./guide.mjs";
 import { initial, storageKey } from "./store.mjs";
 
 // 网络分块可能切在中文字符中间，一个分块也可能包含多条消息。先增量解码，再按空行拆帧。
@@ -63,7 +64,7 @@ export function demoEvents(db, user, body, now = Date.now()) {
     return [
       {
         kind: "denied",
-        text: "助手没有支付权限。请前往我的订单核对金额并自行确认。",
+        text: "助手没有支付权限，也不能代为下单、取消、发货、收货或退款。请在对应业务页面核对并自行确认。",
       },
     ];
   if (!["overview", "stock", "pending"].includes(intent))
@@ -110,9 +111,16 @@ export function demoEvents(db, user, body, now = Date.now()) {
   return events;
 }
 
-export async function queryDemo(user, body, receive, signal) {
-  const db = JSON.parse(localStorage.getItem(storageKey)) ?? initial();
-  for (const e of demoEvents(db, user, body)) {
+export async function queryDemo(user, body, receive, signal, topics) {
+  const steps =
+    body.intent === "guide"
+      ? guideEvents(topics, body)
+      : demoEvents(
+          JSON.parse(localStorage.getItem(storageKey)) ?? initial(),
+          user,
+          body,
+        );
+  for (const e of steps) {
     signal.throwIfAborted();
     receive(e);
     if (e.kind !== "done" && e.kind !== "denied")

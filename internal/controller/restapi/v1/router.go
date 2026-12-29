@@ -21,7 +21,7 @@ import (
 type handler struct{ service *order.Service }
 
 // New 接受由启动层验证过的演示凭证。请求体不能指定或更改用户身份。
-func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service) http.Handler {
+func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service, rank assistant.Rank) http.Handler {
 	router := gin.New()
 	router.Use(observe, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
 		slog.Error("panic recovered", "request_id", c.GetString("request_id"))
@@ -36,7 +36,7 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 		c.JSON(200, gin.H{"status": "ready"})
 	})
 	if shop != nil {
-		tools := assistant.Tools{Products: service.Products, Pending: shop.Repository.PendingSummary}
+		tools := assistant.Tools{Rank: rank, Products: service.Products, Pending: shop.Repository.PendingSummary}
 		v2.Register(registerSessions(router, tokens), *shop, tools, respondError)
 	}
 	h := handler{service}
@@ -69,7 +69,11 @@ func authenticate(tokens map[string]string) gin.HandlerFunc {
 // observe 在请求进入时设置截止时间，让等待行锁的 SQL 也能随请求取消。
 func observe(c *gin.Context) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 4*time.Second)
+	budget := 4 * time.Second
+	if c.FullPath() == "/v2/assistant/stream" {
+		budget = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
 	id := rand.Text()

@@ -4,7 +4,7 @@
 
 - 点击「停止查询」，页面只保留已经收到的工具记录。重新查询会重新取数。
 - 点击「替我付款」，只会出现权限提示，不会调用支付接口。回到我的订单可以核对状态。
-- Pages 读取当前浏览器的演示数据，用短暂停顿展示处理顺序。本机版通过 Go 和 PostgreSQL 执行两个查询。两者都按固定规则选择工具，不调用大模型。
+- Pages 读取当前浏览器的演示数据，用短暂停顿展示处理顺序。本机版通过 Go 和 PostgreSQL 执行两个查询。工具由固定规则选择。可选的本机模型只参与商店资料的筛选。
 
 ## 先看一条事件，再看整个调用过程
 
@@ -15,7 +15,7 @@ SSE 是服务器在同一个 HTTP 响应里持续发送事件的方式。这里�
 | 1 | [React 组件](../web/src/Assistant.tsx)选择任务并创建 AbortController | 查库存和待付款 → overview 与商品 SKU |
 | 2 | [本地代理](../web/serve.mjs)使用对应演示身份的 JWT，边读边转发 | 浏览器中断时也取消向 Go 的请求 |
 | 3 | [Gin 控制器](../internal/controller/restapi/v2/assistant.go)检查登录身份、JSON 和大小，再开启事件流 | 缺少令牌返回 401，员工身份返回 403，未知字段返回 400 |
-| 4 | [只读工具](../internal/usecase/assistant/run.go)最多调用两个函数，每步检查 Context | getStock 读取商品列表，pendingSummary 从当前买家会话取 ID |
+| 4 | [只读工具](../internal/usecase/assistant/run.go)按任务分派，每步检查 Context | getStock 读取商品列表，pendingSummary 从当前买家会话取 ID |
 | 5 | [订单仓储](../internal/repo/persistent/checkout/checkout.go)只聚合未过期的待支付订单 | count 和以分计的 sum，不加载个人订单明细 |
 | 6 | [流解析器](../web/src/assistant.mjs)增量解码，在空行处分帧 | tool → result → tool → result → done。拒绝用 denied，流内错误用 error |
 
@@ -31,7 +31,7 @@ curl -N http://127.0.0.1:5177/v2/assistant/stream \
   -d '{"intent":"overview","sku":"GO-MUG"}'
 ```
 
-请求体只允许 intent 和 sku。stock、overview 要求商品编号，pending、pay 不携带商品编号。尝试额外传入 owner，预期 HTTP 400。将 intent 改成 pay 并去掉 sku，只收到一条 denied。真实接口由 JWT 确定账号，不能从工具参数切换买家。
+stock、overview 要求提供 sku，pending、pay 不携带商品编号。这四种 intent 均不接受非空的 question 或 topic。尝试额外传入 owner，预期 HTTP 400。将 intent 改成 pay 并去掉 sku，只收到一条 denied。真实接口由 JWT 确定账号，不能从工具参数切换买家。
 
 ```bash
 go test -race -v ./internal/usecase/assistant
@@ -43,6 +43,31 @@ npm run smoke
 ```
 
 常见错误是把断开连接视为正常结束。只有收到明确的终止事件，客户端才能确认结果完整。测试覆盖中文逐字节拆分、多帧合并、突然断流、取消后跳过第二次查询，以及跨账号隔离。取消会停止等待，不能撤回已经完成的查询。真实查询通常很快，想练习手动停止可用 Pages 演示。
+
+## 从提问到引用 · 观察一次追问
+
+1. 在助手中输入「退款后积分怎么算？」。展开工具记录查看 searchGuide，点击「依据」可阅读对应文档。再问「举个例子」，应看到实付 108.80 元时增加 108 分，整单退款后净积分为 0。
+2. 输入「咖啡杯还有几只？」再问「那键盘呢？」和「它还有多少库存？」。对照工具参数，最后两次都应查 KEYS。页面保留最近六轮，只用最近成功的一轮解析追问。切换买家、离开页面或清空对话后，再问「它还有多少库存？」应提示指定商品。
+3. 输入「可以开电子发票吗？」。资料里没有这个主题，应提示找不到依据。关键词匹配可能漏掉同义词，也可能命中无关资料，遇到含糊问题应核对引用。
+
+[前端解析](../web/src/guide.mjs)先把文本转换成工具参数。资料查询使用下面的请求。把请求体改成 `{"intent":"guide","topic":"points"}` 就能单独复现追问。question 与 topic 二选一，问题最多 120 个字符，主题必须已登记。两者同时填写或附带商品编号会返回 400。
+
+```bash
+curl -N http://127.0.0.1:5177/v2/assistant/stream \
+  -H 'X-Shop-User: alice' -H 'Content-Type: application/json' \
+  -d '{"intent":"guide","question":"退款后积分怎么算？"}'
+```
+
+[Go 检索](../internal/usecase/assistant/guide.go)与浏览器共用[八类资料](../internal/usecase/assistant/topics.json)。每命中一个词加一分，同分保留文件顺序。Go 最多取前三条，先把第一条的答案和主题通过 SSE 发回。前端用主题查找文档链接。追问示例直接按主题读取，服务端无需保存聊天记录。
+
+## 本机模型实验 · 选择补充资料
+
+在根目录用 `make dev-ai` 代替 `make dev-cache` 启动后端，另一个终端照常启动前端。首次需要联网下载 Ollama 镜像和 [Qwen2.5 0.5B](https://ollama.com/library/qwen2.5:0.5b) 权重。模型服务仅绑定本机 11459 端口。Pages 不连接模型。
+
+- 命中两到三条资料时，[适配器](../internal/infrastructure/ollama/rank.go)将当前问题原文和候选标题交给模型，使用 [Ollama 结构化输出](https://docs.ollama.com/capabilities/structured-outputs)限制返回的标题。程序不会附加账号、令牌、订单记录或历史对话。问题原文可能包含你主动填写的信息，请使用演示数据。
+- Go 再次核对返回值。选择相同就标记一致，选择不同就追加对应资料。模型不能改写主答案、构造链接或触发交易。运行 `docker compose stop model` 再问退款积分，应该先看到积分答案，再看到「关键词回退」和「查询完成」。用 `make model-up` 恢复。
+- `make model-test` 用四组指定的候选标题单独测模型，记录每题耗时和命中数。一次实测命中 3/4，模型将退款积分问题归到了退款流程。这是保留主答案的原因。测试通过表示调用成功且选项合法，四个样例不能代表整体准确率。
+- [共享评测集](../internal/usecase/assistant/eval.json)另有 20 题，用于验证 Go 与浏览器的关键词首选和无依据处理。新增主题时，先加一个应命中的问题和一个容易混淆的反例，再运行上面的前后端测试。CI 不下载模型。完成实验后停止两个终端并执行 `make compose-down`，数据库和模型卷会保留。
 
 ## 数据库实验 · 同一条 SQL 为什么选择不同索引
 

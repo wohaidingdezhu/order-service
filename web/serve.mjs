@@ -85,7 +85,7 @@ createServer(async (req, res) => {
     // 代理转发 SSE 时保留流式边界，浏览器中断后也停止后端查询。
     const controller = new AbortController();
     res.once("close", () => controller.abort());
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), stream ? 18000 : 8000);
     timer.unref();
     res.once("close", () => clearTimeout(timer));
     const forward = (value) =>

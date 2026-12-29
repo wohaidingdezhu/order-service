@@ -20,7 +20,7 @@ func TestCancelStopsBeforeSecondTool(t *testing.T) {
 		},
 	}
 	n := 0
-	err := tools.Run(ctx, entity.Actor{ID: "alice", Role: entity.Buyer}, Query{"overview", "GO-MUG"}, func(e Event) error {
+	err := tools.Run(ctx, entity.Actor{ID: "alice", Role: entity.Buyer}, Query{Intent: "overview", SKU: "GO-MUG"}, func(e Event) error {
 		n++
 		if e.Kind == "result" {
 			cancel()
@@ -34,13 +34,13 @@ func TestCancelStopsBeforeSecondTool(t *testing.T) {
 
 func TestReadOnly(t *testing.T) {
 	a := entity.Actor{ID: "alice", Role: entity.Buyer}
-	for _, q := range []Query{{"stock", ""}, {"stock", "x !"}, {"overview", ""}, {"refund", ""}, {"pending", "GO-MUG"}} {
+	for _, q := range []Query{{Intent: "stock", SKU: ""}, {Intent: "stock", SKU: "x !"}, {Intent: "overview", SKU: ""}, {Intent: "refund", SKU: ""}, {Intent: "pending", SKU: "GO-MUG"}} {
 		if !errors.Is(q.Validate(a), entity.ErrInvalid) {
 			t.Fatal(q)
 		}
 	}
 	var events []Event
-	err := (Tools{}).Run(t.Context(), a, Query{"pay", ""}, func(e Event) error { events = append(events, e); return nil })
+	err := (Tools{}).Run(t.Context(), a, Query{Intent: "pay", SKU: ""}, func(e Event) error { events = append(events, e); return nil })
 	if err != nil || len(events) != 1 || events[0].Kind != "denied" {
 		t.Fatalf("应只返回拒绝事件 %+v", events)
 	}

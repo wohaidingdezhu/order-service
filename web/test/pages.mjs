@@ -58,6 +58,31 @@ try {
     await page.getByText("查询完成", { exact: true }).waitFor();
     await page.getByText("待支付 1 笔，合计 ¥108.80。").waitFor();
     await fits();
+    const log = page.locator(".agent-log");
+    const ask = async (text) => {
+      await page.getByLabel("输入问题").fill(text);
+      await click("发送");
+      await log.locator(".agent-question").filter({ hasText: text }).waitFor();
+      await log.getByText("查询完成", { exact: true }).waitFor();
+    };
+    await ask("退款后积分怎么算？");
+    assert.ok(
+      (await log.locator(".guide-link").getAttribute("href")).endsWith(
+        "/docs/delivery.md",
+      ),
+    );
+    await click("追问 · 举个例子 →");
+    await log.getByText(/净积分为 0/).waitFor();
+    await log.getByText("查询完成", { exact: true }).waitFor();
+    await ask("那键盘呢？");
+    await ask("它还有多少库存？");
+    await log.getByText(/机械键盘当前库存/).waitFor();
+    await ask("明天会下雨吗");
+    assert.equal(await log.locator(".guide-link").count(), 0);
+    await page.getByText(/前面的对话/).click();
+    await fits();
+    await click("清空对话");
+    assert.equal(await page.locator(".agent-log,.agent-history").count(), 0);
     await click("替我付款");
     await page.getByText(/助手没有支付权限/).waitFor();
     await page.getByText("← 我的订单").click();

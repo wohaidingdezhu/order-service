@@ -58,7 +58,7 @@ func withCache(t *testing.T, addr string, delay bool) (lab, *counted, *catalog.C
 	cache := catalog.New(source, addr, os.Getenv("REDIS_PASSWORD"), "test:"+rand.Text())
 	t.Cleanup(func() { cache.Close() })
 	store := shopdb.Store{DB: l.db, Invalidate: cache.Invalidate}
-	l.router = v1.New(order.New(cache), l.db.Ping, accounts, &checkout.Service{Repository: store})
+	l.router = v1.New(order.New(cache), l.db.Ping, accounts, &checkout.Service{Repository: store}, nil)
 	l.login(t)
 	return l, source, cache, store
 }

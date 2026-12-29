@@ -36,6 +36,17 @@ func TestAssistantStream(t *testing.T) {
 		}
 		return events
 	}
+	const guide = `{"intent":"guide","question":"满减券怎么用"}`
+	run("s", guide, 403)
+	for _, body := range []string{`{"intent":"guide","question":"   "}`, `{"intent":"guide","topic":"unknown"}`, `{"intent":"guide","topic":"points","question":"退款"}`, `{"intent":"guide","owner":"bob"}`, `{"intent":"pending","question":"支付"}`, `{"intent":"guide","question":"` + strings.Repeat("问", 121) + `"}`} {
+		run("a", body, 400)
+	}
+	if got := run("a", guide, 200); len(got) != 3 || got[1].Topic != "coupon" || !strings.Contains(got[1].Text, "SAVE10") {
+		t.Fatal(got)
+	}
+	if got := run("a", `{"intent":"guide","topic":"coupon"}`, 200); len(got) != 3 || !strings.Contains(got[1].Text, "108.80") {
+		t.Fatal(got)
+	}
 	const overview = `{"intent":"overview","sku":"GO-MUG"}`
 	run("", overview, 401)
 	run("s", overview, 403)

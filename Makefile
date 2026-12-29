@@ -12,6 +12,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make dev-ai   启动本机模型和 API，首次需要下载模型镜像与权重'
 	@echo 'make integration-all  联合验证 PostgreSQL、Redis 和 RabbitMQ'
 	@echo 'make dev-cache  使用 Redis 启动 API    make cache-test  缓存一致性测试'
 	@echo 'make worker  处理订单消息    make mq-test  真实队列测试'
@@ -24,7 +25,7 @@ init: .env.staff
 compose-up: init
 	docker compose up -d --wait db
 compose-down:
-	docker compose --profile mq --profile cache down
+	docker compose --profile mq --profile cache --profile ai down
 # 首次 init 后重新读取 .env。dev 仅连接当前 Compose 的本机数据库。
 dev: compose-up
 	$(MAKE) demo-db
@@ -107,3 +108,13 @@ test-all-services:
 	@test -n "$$MQ_PASSWORD" && test -n "$$REDIS_PASSWORD"
 	docker compose up -d --wait db rabbit cache
 	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" $(MAKE) coverage
+
+# 模型只用于公开帮助资料的排序，普通开发和 CI 无需下载模型。
+.PHONY: model-up dev-ai model-test
+model-up: init
+	docker compose up -d --wait model
+	@docker compose exec -T model ollama show qwen2.5:0.5b >/dev/null 2>&1 || docker compose exec -T model ollama pull qwen2.5:0.5b
+dev-ai: model-up
+	SHOP_LOCAL_MODEL=1 $(MAKE) dev
+model-test: model-up
+	TEST_LOCAL_MODEL=1 go test -count=1 -v ./internal/infrastructure/ollama -run TestLocalModel
