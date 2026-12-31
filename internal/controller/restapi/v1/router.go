@@ -105,6 +105,9 @@ func respondError(c *gin.Context, err error) {
 		fail(c, 404, "product_not_found", "商品不存在")
 	case errors.Is(err, entity.ErrOrder):
 		fail(c, 404, "order_not_found", "订单不存在")
+	case errors.Is(err, entity.ErrCheckoutBusy):
+		c.Header("Retry-After", "1")
+		fail(c, http.StatusServiceUnavailable, "checkout_busy", "下单队列已满，请至少等 1 秒再用原请求编号重试")
 	case errors.Is(err, entity.ErrStock):
 		fail(c, 409, "out_of_stock", "库存不足")
 	case errors.Is(err, entity.ErrKey):

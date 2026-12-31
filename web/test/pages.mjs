@@ -155,6 +155,23 @@ try {
     await page.getByText(/优化版的 P99/).waitFor();
     await click("同时发起请求");
     await fits();
+    await click("热点隔离");
+    await click("试买一本书");
+    await page.getByText("买书也在等连接").waitFor();
+    await click("隔离后");
+    await page.getByText("买书能立即借到连接").waitFor();
+    await page.getByLabel("抢购人数").selectOption("600");
+    await page.getByText(/收到 503/).waitFor();
+    assert.deepEqual(await page.locator(".wave-counters b").allTextContents(), [
+      "3",
+      "512",
+      "85",
+    ]);
+    await page.getByText("查看每轮记录").click();
+    assert.equal(await page.locator(".pool-samples tbody tr").count(), 5);
+    await fits();
+    await click("最后一件");
+    await page.getByLabel("并发数").waitFor();
     await page.getByText("← 学习地图").click();
     await page.getByText("403 · 权限不足").waitFor();
     await click("商户");

@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make isolation-test  验证 128 人抢购、600 请求过载与普通订单隔离'
 	@echo 'make load-test  执行 5 轮隔离并发测试，WAVE_SIZE 指定并发数（2 到 512）'
 	@echo 'make agent-test  真实 Qwen 工具选择、恢复与人工审批测试'
 	@echo 'make dev-guide  启动向量检索与订单 API    make guide-test  对比三种检索方式'
@@ -155,3 +156,9 @@ load-test: compose-up
 	$(MAKE) measure-waves
 measure-waves:
 	@TEST_DATABASE_URL="$$DATABASE_URL" go test -count=5 -v -run '^TestContention$$' ./integration-test
+
+.PHONY: isolation-test measure-isolation
+isolation-test: compose-up
+	$(MAKE) measure-isolation
+measure-isolation:
+	@MEASURE_ISOLATION=1 TEST_DATABASE_URL="$$DATABASE_URL" go test -count=5 -v -run '^Test(HotSKUIsolation|CheckoutOverload)$$' ./integration-test

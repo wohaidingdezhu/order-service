@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"order-service/internal/entity"
 	"order-service/internal/usecase/order"
 )
 
@@ -42,5 +43,16 @@ func TestGuard(t *testing.T) {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+func TestCheckoutBusy(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/v2/orders", nil)
+	c.Set("request_id", "queue-test")
+	respondError(c, entity.ErrCheckoutBusy)
+	if w.Code != 503 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), `"code":"checkout_busy"`) || !strings.Contains(w.Body.String(), "queue-test") {
+		t.Fatal(w.Code, w.Header(), w.Body)
 	}
 }

@@ -118,6 +118,8 @@ createServer(async (req, res) => {
       await pipeline(result.body, res);
       return;
     }
+    const retry = result.headers.get("Retry-After");
+    if (retry && result.status === 503) res.setHeader("Retry-After", retry);
     const source = result.headers.get("X-Catalog-Source");
     if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());

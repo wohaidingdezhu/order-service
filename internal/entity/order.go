@@ -7,12 +7,13 @@ import (
 )
 
 var (
-	ErrInvalid    = errors.New("invalid input")
-	ErrProduct    = errors.New("product not found")
-	ErrOrder      = errors.New("order not found")
-	ErrStock      = errors.New("insufficient stock")
-	ErrKey        = errors.New("idempotency key reused with different input")
-	ErrTransition = errors.New("invalid order transition")
+	ErrInvalid      = errors.New("invalid input")
+	ErrProduct      = errors.New("product not found")
+	ErrOrder        = errors.New("order not found")
+	ErrCheckoutBusy = errors.New("checkout queue full")
+	ErrStock        = errors.New("insufficient stock")
+	ErrKey          = errors.New("idempotency key reused with different input")
+	ErrTransition   = errors.New("invalid order transition")
 )
 
 type Status string

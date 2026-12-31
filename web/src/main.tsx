@@ -427,7 +427,9 @@ function App({
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
         ) : page === "concurrency" ? (
-          <ConcurrencyLab />
+          <ConcurrencyLab
+            pool={new URLSearchParams(params).get("case") === "pool"}
+          />
         ) : page === "learn" ? (
           <Learn user={user} />
         ) : page === "assistant" ? (

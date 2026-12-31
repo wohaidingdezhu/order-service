@@ -1621,3 +1621,61 @@ pre {
 .wave-bench .wave-switch button {
   padding: 6px 10px;
 }
+.pool-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin: 18px 0;
+}
+.pool-grid span {
+  padding: 14px 0;
+  text-align: center;
+  border-radius: 9px;
+  background: #29574c;
+  color: #d1e7db;
+  font-size: 14px;
+  font-weight: 600;
+}
+.pool-grid [data-state="抢杯"] {
+  background: #ffcf84;
+  color: #593705;
+}
+.pool-grid [data-state="买书"] {
+  background: #acf5ce;
+  color: #0b4c39;
+}
+.pool-grid [data-state="锁库存"] {
+  background: #f7ebe0;
+  color: #79402b;
+}
+.pool-samples {
+  width: 100%;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pool-samples td,
+.pool-samples th {
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.pool-samples small {
+  color: #587066;
+}
+.wave-bench summary {
+  color: var(--green);
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .wave-tabs button:last-child {
+    grid-column: 1/-1;
+  }
+  .pool-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .pool-grid span {
+    font-size: 12px;
+    padding: 11px 0;
+  }
+}

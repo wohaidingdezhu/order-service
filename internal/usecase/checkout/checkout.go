@@ -28,6 +28,7 @@ type placement struct {
 }
 
 type Service struct {
+	gate       admission
 	pending    inflight.Group[placement, entity.Checkout]
 	Repository Repository
 	Plan       agent.Planner
@@ -54,6 +55,11 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 	copy(id.items[:], b.Items)
 	var created bool
 	order, leader, err := s.pending.Do(ctx, id, func() (entity.Checkout, error) {
+		// 已合并的重试者共享结果，不重复排队。任何退出路径都归还整单名额。
+		if err := s.gate.enter(ctx, b.Items); err != nil {
+			return entity.Checkout{}, err
+		}
+		defer s.gate.leave(b.Items)
 		o, fresh, e := s.Repository.Create(ctx, actor.ID, key, b)
 		created = fresh
 		return o, e

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PoolLab } from "./PoolLab";
 import readings from "./waves.json";
 
 const lessons = [
@@ -61,7 +62,7 @@ const lessons = [
   },
 ];
 
-export function ConcurrencyLab() {
+export function ConcurrencyLab({ pool }: { pool: boolean }) {
   const [topic, pick] = useState(0);
   const [n, size] = useState(32);
   const [metric, selectMetric] = useState<"p50" | "p95" | "p99">("p95");
@@ -86,8 +87,9 @@ export function ConcurrencyLab() {
         {lessons.map((l, i) => (
           <button
             key={l.name}
-            aria-pressed={topic === i}
+            aria-pressed={!pool && topic === i}
             onClick={() => {
+              if (pool) location.hash = "concurrency";
               pick(i);
               setStage(0);
             }}
@@ -95,172 +97,192 @@ export function ConcurrencyLab() {
             {l.name}
           </button>
         ))}
+        <button
+          aria-pressed={pool}
+          onClick={() => {
+            location.hash = "concurrency?case=pool";
+          }}
+        >
+          热点隔离
+        </button>
       </div>
-      <article className="wave-board">
-        <h2>{lesson.title}</h2>
-        <p>{lesson.hint}</p>
-        <div className="row">
-          <label>
-            并发数{" "}
-            <select
-              aria-label="并发数"
-              value={n}
-              onChange={(e) => {
-                size(Number(e.target.value));
-                setStage(0);
-              }}
-            >
-              {[2, 8, 32, 128, 512].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <div className="wave-switch">
-            {["优化前", "优化后"].map((label, i) => (
-              <button
-                key={i}
-                aria-pressed={optimized === !!i}
-                onClick={() => toggle(!!i)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="wave-figure" aria-live="polite">
-          <div className="row">
-            <b>{["等待开始", "请求已到达", "执行完毕"][stage]}</b>
-            <small>
-              {stage === 0
-                ? "每一格代表一个请求"
-                : finished
-                  ? "金色 · " + lesson.first + "　浅绿 · " + lesson.other
-                  : "金色 · " + lesson.unit}
-            </small>
-          </div>
-          <div
-            aria-hidden="true"
-            className={n === 512 ? "wave-dots large" : "wave-dots"}
-            style={{
-              gridTemplateColumns:
-                "repeat(" + Math.min(n, n === 512 ? 32 : 16) + ",1fr)",
-            }}
-          >
-            {Array.from({ length: n }, (_, i) => (
-              <i
-                key={i}
-                className={
-                  !stage
-                    ? ""
+      {pool ? (
+        <PoolLab />
+      ) : (
+        <>
+          <article className="wave-board">
+            <h2>{lesson.title}</h2>
+            <p>{lesson.hint}</p>
+            <div className="row">
+              <label>
+                并发数{" "}
+                <select
+                  aria-label="并发数"
+                  value={n}
+                  onChange={(e) => {
+                    size(Number(e.target.value));
+                    setStage(0);
+                  }}
+                >
+                  {[2, 8, 32, 128, 512].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="wave-switch">
+                {["优化前", "优化后"].map((label, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={optimized === !!i}
+                    onClick={() => toggle(!!i)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="wave-figure" aria-live="polite">
+              <div className="row">
+                <b>{["等待开始", "请求已到达", "执行完毕"][stage]}</b>
+                <small>
+                  {stage === 0
+                    ? "每一格代表一个请求"
                     : finished
-                      ? i
-                        ? "other"
-                        : "winner"
-                      : i < cost
-                        ? "active"
-                        : "other"
-                }
-              />
-            ))}
-          </div>
-          <div className="wave-counters">
-            <div>
-              <small>{lesson.unit}</small>
-              <b>{stage ? cost : "—"}</b>
-            </div>
-            <div>
-              <small>{lesson.first}</small>
-              <b>{finished ? 1 : "—"}</b>
-            </div>
-            <div>
-              <small>{lesson.other}</small>
-              <b>{finished ? n - 1 : "—"}</b>
-            </div>
-          </div>
-        </div>
-        <div className="row">
-          <button className="primary" onClick={() => setStage((stage + 1) % 3)}>
-            {["同时发起请求", "查看执行结果", "重新推演"][stage]}
-          </button>
-          <span>
-            {finished
-              ? "响应码 · " + lesson.reply
-              : stage
-                ? "切换优化前后，观察工作量"
-                : "交互模拟"}
-          </span>
-        </div>
-        {stage > 0 && (
-          <p className="wave-note">{optimized ? lesson.now : lesson.old}</p>
-        )}
-      </article>
-      <article className="wave-bench">
-        <div className="row">
-          <h2>实测对照</h2>
-          <div className="wave-switch">
-            {(["p50", "p95", "p99"] as const).map((m) => (
-              <button
-                key={m}
-                aria-pressed={metric === m}
-                onClick={() => selectMetric(m)}
-              >
-                {m.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          <small>固定 128 并发 · 5 轮中位数</small>
-        </div>
-        {[sample.before, sample.after].map((v, i) => (
-          <div className="wave-bar" key={i}>
-            <span>{i ? "优化后" : "优化前"}</span>
-            <div>
-              <i
+                      ? "金色 · " + lesson.first + "　浅绿 · " + lesson.other
+                      : "金色 · " + lesson.unit}
+                </small>
+              </div>
+              <div
+                aria-hidden="true"
+                className={n === 512 ? "wave-dots large" : "wave-dots"}
                 style={{
-                  width:
-                    (100 * v[metric]) /
-                      Math.max(sample.before[metric], sample.after[metric]) +
-                    "%",
+                  gridTemplateColumns:
+                    "repeat(" + Math.min(n, n === 512 ? 32 : 16) + ",1fr)",
                 }}
-              />
+              >
+                {Array.from({ length: n }, (_, i) => (
+                  <i
+                    key={i}
+                    className={
+                      !stage
+                        ? ""
+                        : finished
+                          ? i
+                            ? "other"
+                            : "winner"
+                          : i < cost
+                            ? "active"
+                            : "other"
+                    }
+                  />
+                ))}
+              </div>
+              <div className="wave-counters">
+                <div>
+                  <small>{lesson.unit}</small>
+                  <b>{stage ? cost : "—"}</b>
+                </div>
+                <div>
+                  <small>{lesson.first}</small>
+                  <b>{finished ? 1 : "—"}</b>
+                </div>
+                <div>
+                  <small>{lesson.other}</small>
+                  <b>{finished ? n - 1 : "—"}</b>
+                </div>
+              </div>
             </div>
-            <b>{v[metric].toFixed(2)} ms</b>
-          </div>
-        ))}
-        <p>
-          整批完成耗时 {sample.before.elapsed.toFixed(2)} →{" "}
-          {sample.after.elapsed.toFixed(2)} ms。{metric.toUpperCase()}{" "}
-          按每轮耗时从小到大排列，取第{" "}
-          {Math.ceil((128 * Number(metric.slice(1))) / 100)}{" "}
-          个响应，包含快速失败。
-        </p>
-        <p>
-          提高到 512 并发后，优化版的 {metric.toUpperCase()} 为{" "}
-          {sample.large[metric].toFixed(2)} ms，整批耗时{" "}
-          {sample.large.elapsed.toFixed(2)} ms。
-        </p>
-        <b>容易踩的坑</b>
-        <p>{lesson.issue}</p>
-        <pre>
-          <code>{lesson.code}</code>
-        </pre>
-        <p>
-          在项目根目录执行 <code>make load-test</code> 复现。使用独立测试
-          schema，规划器延时由测试模拟。
-        </p>
-        <div className="row">
-          <a
-            href={
-              "https://github.com/wohaidingdezhu/order-service/blob/main/internal/" +
-              lesson.file
-            }
-          >
-            阅读实现 ↗
-          </a>
-          <a href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/concurrency.md">
-            评测方法与练习 ↗
-          </a>
-        </div>
-      </article>
+            <div className="row">
+              <button
+                className="primary"
+                onClick={() => setStage((stage + 1) % 3)}
+              >
+                {["同时发起请求", "查看执行结果", "重新推演"][stage]}
+              </button>
+              <span>
+                {finished
+                  ? "响应码 · " + lesson.reply
+                  : stage
+                    ? "切换优化前后，观察工作量"
+                    : "交互模拟"}
+              </span>
+            </div>
+            {stage > 0 && (
+              <p className="wave-note">{optimized ? lesson.now : lesson.old}</p>
+            )}
+          </article>
+          <article className="wave-bench">
+            <div className="row">
+              <h2>实测对照</h2>
+              <div className="wave-switch">
+                {(["p50", "p95", "p99"] as const).map((m) => (
+                  <button
+                    key={m}
+                    aria-pressed={metric === m}
+                    onClick={() => selectMetric(m)}
+                  >
+                    {m.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <small>固定 128 并发 · 5 轮中位数</small>
+            </div>
+            {[sample.before, sample.after].map((v, i) => (
+              <div className="wave-bar" key={i}>
+                <span>{i ? "优化后" : "优化前"}</span>
+                <div>
+                  <i
+                    style={{
+                      width:
+                        (100 * v[metric]) /
+                          Math.max(
+                            sample.before[metric],
+                            sample.after[metric],
+                          ) +
+                        "%",
+                    }}
+                  />
+                </div>
+                <b>{v[metric].toFixed(2)} ms</b>
+              </div>
+            ))}
+            <p>
+              整批完成耗时 {sample.before.elapsed.toFixed(2)} →{" "}
+              {sample.after.elapsed.toFixed(2)} ms。{metric.toUpperCase()}{" "}
+              按每轮耗时从小到大排列，取第{" "}
+              {Math.ceil((128 * Number(metric.slice(1))) / 100)}{" "}
+              个响应，包含快速失败。
+            </p>
+            <p>
+              提高到 512 并发后，优化版的 {metric.toUpperCase()} 为{" "}
+              {sample.large[metric].toFixed(2)} ms，整批耗时{" "}
+              {sample.large.elapsed.toFixed(2)} ms。
+            </p>
+            <b>容易踩的坑</b>
+            <p>{lesson.issue}</p>
+            <pre>
+              <code>{lesson.code}</code>
+            </pre>
+            <p>
+              在项目根目录执行 <code>make load-test</code> 复现。使用独立测试
+              schema，规划器延时由测试模拟。
+            </p>
+            <div className="row">
+              <a
+                href={
+                  "https://github.com/wohaidingdezhu/order-service/blob/main/internal/" +
+                  lesson.file
+                }
+              >
+                阅读实现 ↗
+              </a>
+              <a href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/concurrency.md">
+                评测方法与练习 ↗
+              </a>
+            </div>
+          </article>
+        </>
+      )}
     </section>
   );
 }

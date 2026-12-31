@@ -1,0 +1,66 @@
+{
+  "before": [
+    {
+      "used": 12,
+      "bookMs": 426.0,
+      "beforeUnlock": false,
+      "mugs": 5
+    },
+    {
+      "used": 12,
+      "bookMs": 413.42,
+      "beforeUnlock": false,
+      "mugs": 5
+    },
+    {
+      "used": 12,
+      "bookMs": 386.78,
+      "beforeUnlock": false,
+      "mugs": 5
+    },
+    {
+      "used": 12,
+      "bookMs": 421.95,
+      "beforeUnlock": false,
+      "mugs": 5
+    },
+    {
+      "used": 12,
+      "bookMs": 386.37,
+      "beforeUnlock": false,
+      "mugs": 5
+    }
+  ],
+  "after": [
+    {
+      "used": 4,
+      "bookMs": 23.09,
+      "beforeUnlock": true,
+      "mugs": 5
+    },
+    {
+      "used": 4,
+      "bookMs": 17.72,
+      "beforeUnlock": true,
+      "mugs": 5
+    },
+    {
+      "used": 4,
+      "bookMs": 22.23,
+      "beforeUnlock": true,
+      "mugs": 5
+    },
+    {
+      "used": 4,
+      "bookMs": 18.41,
+      "beforeUnlock": true,
+      "mugs": 5
+    },
+    {
+      "used": 4,
+      "bookMs": 19.8,
+      "beforeUnlock": true,
+      "mugs": 5
+    }
+  ]
+}
