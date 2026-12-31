@@ -45,7 +45,7 @@ func (l lab) reconcile(t *testing.T, book, mug, logs, events int) {
 
 func TestConcurrentBasket(t *testing.T) {
 	l := setup(t)
-	// 排序后先扣书再扣杯。杯子库存不足时，书的变动必须一起回滚。
+	// 按顺序锁住书和杯。杯子库存不足时，整单失败，书也不能少。
 	expect(t, l.checkout("a", "", "k", strings.Replace(basket, "quantity\":2", "quantity\":9", 1)), 409)
 	l.reconcile(t, 10, 5, 0, 0)
 	created := 0

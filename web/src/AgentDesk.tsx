@@ -150,6 +150,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
     <section className="learn agent-desk">
       <div className="row">
         <a href="#orders">← 我的订单</a>
+        <a href="#concurrency">高并发实验室</a>
         <a href="#assistant">问订单助手 →</a>
       </div>
       <div className="run-title">
@@ -306,11 +307,13 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                           <br />
                           {s.source === "本机 Qwen"
                             ? "模型从候选中选出此工具，服务端再次校验。"
-                            : s.source === "规则回退"
-                              ? "模型不可用或选择无效，改用首个合规工具。"
-                              : s.options.length === 1
-                                ? "仅剩一项，直接执行。"
-                                : "按预设顺序选择首个可用工具。"}
+                            : s.source === "模型忙 · 规则回退"
+                              ? "另一项任务正在使用模型，本步按规则选择，审批要求不变。"
+                              : s.source === "规则回退"
+                                ? "模型不可用或选择无效，改用首个合规工具。"
+                                : s.options.length === 1
+                                  ? "仅剩一项，直接执行。"
+                                  : "按预设顺序选择首个可用工具。"}
                           <br />
                           检查点 {i + 1} · 继续时跳过已保存步骤。
                         </p>

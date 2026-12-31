@@ -1413,3 +1413,211 @@ pre {
   border-radius: 10px;
   font-size: 13px;
 }
+.waves {
+  padding-top: 10px;
+  max-width: 840px;
+}
+.waves h1 {
+  margin-top: 24px;
+  font-size: 30px;
+  letter-spacing: -0.5px;
+}
+.waves h2 {
+  font-size: 21px;
+  line-height: 1.45;
+}
+.wave-tabs,
+.wave-switch {
+  display: flex;
+  padding: 5px;
+  gap: 4px;
+  border-radius: 15px;
+  background: #ebf1ed;
+}
+.wave-tabs {
+  margin: 22px 0 16px;
+}
+.wave-tabs button,
+.wave-switch button {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 11px;
+  padding: 11px 8px;
+  color: #587066;
+}
+.wave-tabs [aria-pressed="true"] {
+  background: var(--green);
+  color: #fff;
+}
+.wave-switch [aria-pressed="true"] {
+  background: white;
+  color: var(--green);
+  box-shadow: 0 1px 3px #1d422515;
+}
+.wave-switch button {
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.wave-board,
+.wave-bench {
+  padding: 26px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.wave-board label,
+.wave-bench,
+.wave-board .row span {
+  font-size: 14px;
+}
+.wave-board select {
+  font-weight: bold;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid #c5d5cd;
+  margin-left: 5px;
+  cursor: pointer;
+}
+.wave-figure {
+  background: #123f36;
+  color: #fff;
+  border-radius: 16px;
+  margin: 18px 0;
+  padding: 20px;
+}
+.wave-figure small {
+  font-size: 12px;
+  color: #c5dfd0;
+}
+.wave-dots {
+  display: grid;
+  grid-auto-rows: minmax(11px, 1fr);
+  gap: 5px;
+  margin: 18px 0;
+  min-height: 48px;
+}
+.wave-dots i {
+  background: #38645a;
+  border-radius: 4px;
+}
+.wave-dots .winner,
+.wave-dots .active {
+  background: #f9cf7e;
+}
+.wave-dots .other {
+  background: #95ceaf;
+}
+.wave-counters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid #ffffff35;
+  padding-top: 14px;
+}
+.wave-counters b {
+  display: block;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 5px;
+}
+.wave-counters div:first-child b {
+  color: #ffda8a;
+}
+.waves .wave-note {
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  background: #f0f7f3;
+  color: var(--green);
+  border-radius: 10px;
+}
+.wave-bench {
+  margin-top: 16px;
+}
+.wave-bench .row {
+  margin-bottom: 20px;
+}
+.wave-bench .row:last-child {
+  margin: 0;
+}
+.wave-bar {
+  display: grid;
+  grid-template-columns: auto 1fr 90px;
+  align-items: center;
+  gap: 15px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.wave-bar b {
+  text-align: right;
+}
+.wave-bar div {
+  height: 12px;
+  background: #f0f2ee;
+  border-radius: 8px;
+}
+.wave-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 8px;
+  background: #ca8948;
+  min-width: 2px;
+}
+.wave-bar + .wave-bar i {
+  background: #1b7960;
+}
+.wave-bench pre {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .waves h1 {
+    font-size: 26px;
+  }
+  .waves h2 {
+    font-size: 18px;
+  }
+  .wave-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .wave-board,
+  .wave-bench,
+  .wave-figure {
+    padding: 15px;
+  }
+  .wave-board label,
+  .wave-switch button,
+  .wave-board .row span,
+  .wave-bar {
+    font-size: 13px;
+  }
+  .wave-switch button {
+    padding: 7px 8px;
+  }
+  .wave-figure small {
+    font-size: 11px;
+  }
+  .wave-dots {
+    gap: 3px;
+    min-height: 68px;
+  }
+  .wave-counters {
+    gap: 6px;
+  }
+  .wave-counters b {
+    font-size: 21px;
+  }
+  .wave-bar {
+    gap: 8px;
+    grid-template-columns: auto 1fr 76px;
+  }
+}
+
+.wave-dots.large {
+  grid-auto-rows: 6px;
+  gap: 2px;
+}
+.wave-bench .wave-switch button {
+  padding: 6px 10px;
+}

@@ -5,9 +5,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"order-service/internal/entity"
 	"order-service/internal/usecase/assistant"
+	"order-service/internal/usecase/inflight"
 )
 
 type Store interface {
@@ -18,21 +21,50 @@ type Store interface {
 }
 
 type Planner func(ctx context.Context, status string, completed, allowed []string) (string, error)
-type Service struct {
-	Store Store
-	Plan  Planner
+type commandKey struct {
+	owner   string
+	run     int64
+	version int
+	command string
 }
 
-func (s Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {
+type Service struct {
+	steps     sync.Map
+	decisions inflight.Group[commandKey, entity.Run]
+	planning  atomic.Bool
+	Store     Store
+	Plan      Planner
+}
+
+func (s *Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {
 	if !actor.Allows("list") {
 		return entity.Run{}, entity.ErrForbidden
 	}
+	key := commandKey{actor.ID, id, version, cmd}
+	if cmd != "step" {
+		// 只有完全相同的决定可以共用提交结果。批准和拒绝必须分别竞争数据库中的同一行。
+		r, _, err := s.decisions.Do(ctx, key, func() (entity.Run, error) { return s.advance(ctx, actor, id, cmd, version) })
+		return r, err
+	}
+	// 同一个检查点只让一个请求进入规划。不同用户不能通过这个键探测彼此的任务。
+	if _, busy := s.steps.LoadOrStore(key, struct{}{}); busy {
+		return entity.Run{}, entity.ErrCheckpoint
+	}
+	defer s.steps.Delete(key)
+	return s.advance(ctx, actor, id, cmd, version)
+}
+
+func (s *Service) advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {
 	r, err := s.Store.LoadRun(ctx, actor.ID, id)
 	if err != nil {
 		return entity.Run{}, err
 	}
 	if err = r.ValidateCommand(cmd, version); err != nil {
 		return entity.Run{}, err
+	}
+	// ValidateCommand 通过且版本不同，只可能是完全一致的终态重放，无需再取写锁。
+	if version != len(r.Steps) {
+		return r, nil
 	}
 	var step entity.Observation
 	if cmd == "step" {
@@ -41,23 +73,9 @@ func (s Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd 
 		step.Source = "规则"
 		// 不持有订单锁等待模型。工具执行时，仓储会重新检查版本和状态。
 		if s.Plan != nil && len(allowed) > 1 {
-			var done []string
-			for _, v := range r.Steps {
-				done = append(done, v.Tool)
-			}
-			status := "未查询"
-			if r.Has("inspect_order") {
-				status = r.Order.Status
-			}
-			choice, err := s.Plan(ctx, status, done, slices.Clone(allowed))
-			if ctx.Err() != nil {
-				return entity.Run{}, ctx.Err()
-			}
-			if err != nil || !slices.Contains(allowed, choice) {
-				step.Source = "规则回退"
-			} else {
-				step.Tool = choice
-				step.Source = "本机 Qwen"
+			step = s.choose(ctx, r, allowed)
+			if err := ctx.Err(); err != nil {
+				return entity.Run{}, err
 			}
 		}
 		// 只读工具基于已保存的订单快照执行。提交前仍需重新锁定并比对当前订单。
@@ -79,4 +97,27 @@ func (s Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd 
 		}
 	}
 	return s.Store.CommitRun(ctx, actor, id, cmd, version, step)
+}
+
+// 只在调用规划器期间占用本进程的推理名额，等待数据库时及时让给其他任务。
+func (s *Service) choose(ctx context.Context, r entity.Run, allowed []string) entity.Observation {
+	fallback := entity.Observation{Tool: allowed[0], Source: "规则回退"}
+	if !s.planning.CompareAndSwap(false, true) {
+		fallback.Source = "模型忙 · 规则回退"
+		return fallback
+	}
+	defer s.planning.Store(false)
+	var done []string
+	for _, v := range r.Steps {
+		done = append(done, v.Tool)
+	}
+	status := "未查询"
+	if r.Has("inspect_order") {
+		status = r.Order.Status
+	}
+	choice, err := s.Plan(ctx, status, done, slices.Clone(allowed))
+	if err != nil || !slices.Contains(allowed, choice) {
+		return fallback
+	}
+	return entity.Observation{Tool: choice, Source: "本机 Qwen"}
 }

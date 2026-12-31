@@ -18,7 +18,7 @@ func runBody(c *gin.Context, dst any) bool {
 }
 
 // 只有当前买家可以查看、推进或审批自己的任务，参数里没有身份或工具名。
-func registerRuns(group *gin.RouterGroup, s agent.Service, fail func(*gin.Context, error)) {
+func registerRuns(group *gin.RouterGroup, s *agent.Service, fail func(*gin.Context, error)) {
 	runs := group.Group("/agent/runs", func(c *gin.Context) {
 		if !c.MustGet("actor").(entity.Actor).Allows("list") {
 			fail(c, entity.ErrForbidden)

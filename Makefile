@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make load-test  执行 5 轮隔离并发测试，WAVE_SIZE 指定并发数（2 到 512）'
 	@echo 'make agent-test  真实 Qwen 工具选择、恢复与人工审批测试'
 	@echo 'make dev-guide  启动向量检索与订单 API    make guide-test  对比三种检索方式'
 	@echo 'make dev-ai   启动本机模型和 API，首次需要下载模型镜像与权重'
@@ -146,3 +147,11 @@ agent-test: model-up compose-up
 	$(MAKE) check-agent
 check-agent:
 	@TEST_DATABASE_URL="$$DATABASE_URL" TEST_AGENT_MODEL=1 go test -count=1 -v ./integration-test -run '^TestAgentModel$$'
+
+# 固定轮数、独立 schema，不在主订单库制造测试订单。
+measure-waves: export WAVE_SIZE ?= 128
+.PHONY: load-test measure-waves
+load-test: compose-up
+	$(MAKE) measure-waves
+measure-waves:
+	@TEST_DATABASE_URL="$$DATABASE_URL" go test -count=5 -v -run '^TestContention$$' ./integration-test

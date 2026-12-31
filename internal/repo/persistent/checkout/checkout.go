@@ -69,10 +69,19 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 	var result entity.Checkout
 	var created bool
 	err := pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user+":"+key); err != nil {
+		// 合并一次网络往返，但保留两条 SQL。在 READ COMMITTED 下，等到锁后第二条语句才能看到前一个事务的提交。
+		var batch pgx.Batch
+		batch.Queue("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user+":"+key)
+		batch.Queue("SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND request_key=$2", user, key)
+		results := tx.SendBatch(ctx, &batch)
+		if _, err := results.Exec(); err != nil {
+			results.Close()
 			return err
 		}
-		old, err := scan(tx.QueryRow(ctx, "SELECT "+cols+" FROM checkouts WHERE owner_id=$1 AND request_key=$2", user, key))
+		old, err := scan(results.QueryRow())
+		if closeErr := results.Close(); closeErr != nil {
+			return closeErr
+		}
 		if err == nil {
 			if old.Coupon != b.Coupon || len(old.Items) != len(b.Items) {
 				return entity.ErrKey
@@ -88,25 +97,49 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 		if !errors.Is(err, entity.ErrOrder) {
 			return err
 		}
-		var items []entity.Snapshot
+		// 一次取回并按与 Go 相同的字节序锁定全部商品。避免多商品逐行往返，
+		// 库存不足时在创建订单号之前退出。实际扣减仍保留条件 UPDATE。
+		skus := make([]string, len(b.Items))
+		for i, line := range b.Items {
+			skus[i] = line.SKU
+		}
+		rows, err := tx.Query(ctx, `SELECT sku,price_cents,stock FROM products WHERE sku=ANY($1) ORDER BY sku COLLATE "C" FOR UPDATE`, skus)
+		if err != nil {
+			return err
+		}
+		type locked struct {
+			SKU   string
+			Price int64
+			Stock int
+		}
+		products, err := pgx.CollectRows(rows, pgx.RowToStructByPos[locked])
+		if err != nil {
+			return err
+		}
+		if len(products) != len(b.Items) {
+			return entity.ErrProduct
+		}
+		items := make([]entity.Snapshot, len(b.Items))
 		var total int64
-		for _, line := range b.Items {
-			var price int64
-			err = tx.QueryRow(ctx, "SELECT price_cents FROM products WHERE sku=$1 FOR UPDATE", line.SKU).Scan(&price)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return entity.ErrProduct
+		short := false
+		for i, line := range b.Items {
+			p := products[i]
+			if p.SKU != line.SKU {
+				return entity.ErrInvalid
 			}
-			if err != nil {
-				return err
-			}
-			items = append(items, entity.Snapshot{Line: line, UnitPrice: price})
-			total += int64(line.Quantity) * price
+			short = short || p.Stock < line.Quantity
+			items[i] = entity.Snapshot{Line: line, UnitPrice: p.Price}
+			total += int64(line.Quantity) * p.Price
 		}
 		if b.Coupon == "SAVE10" {
 			if total < 10000 {
 				return entity.ErrInvalid
 			}
 			total -= 1000
+		}
+		// 保持参数校验在库存错误之前，与原接口一致。
+		if short {
+			return entity.ErrStock
 		}
 		result, err = scan(tx.QueryRow(ctx, "INSERT INTO checkouts(owner_id,request_key,items,coupon,total_cents) VALUES($1,$2,$3,$4,$5) RETURNING "+cols, user, key, items, b.Coupon, total))
 		if err != nil {

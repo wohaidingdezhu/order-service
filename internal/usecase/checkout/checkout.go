@@ -9,6 +9,7 @@ import (
 
 	"order-service/internal/entity"
 	"order-service/internal/usecase/agent"
+	"order-service/internal/usecase/inflight"
 )
 
 type Repository interface {
@@ -20,7 +21,14 @@ type Repository interface {
 	List(context.Context, string, int64, string, int) (entity.CheckoutPage, error)
 }
 
+// 商品编号不能为空，固定数组的空尾不会与有效购物车混淆。相同幂等键下的不同内容必须交给数据库判断冲突。
+type placement struct {
+	owner, key, coupon string
+	items              [20]entity.Line
+}
+
 type Service struct {
+	pending    inflight.Group[placement, entity.Checkout]
 	Repository Repository
 	Plan       agent.Planner
 }
@@ -28,7 +36,7 @@ type Service struct {
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 var skuPattern = regexp.MustCompile(`^[A-Z0-9-]{1,32}$`)
 
-func (s Service) Place(ctx context.Context, actor entity.Actor, key string, b entity.Basket) (entity.Checkout, bool, error) {
+func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b entity.Basket) (entity.Checkout, bool, error) {
 	if !actor.Allows("place") {
 		return entity.Checkout{}, false, entity.ErrForbidden
 	}
@@ -42,11 +50,20 @@ func (s Service) Place(ctx context.Context, actor entity.Actor, key string, b en
 			return entity.Checkout{}, false, entity.ErrInvalid
 		}
 	}
-	return s.Repository.Create(ctx, actor.ID, key, b)
+	id := placement{owner: actor.ID, key: key, coupon: b.Coupon}
+	copy(id.items[:], b.Items)
+	var created bool
+	order, leader, err := s.pending.Do(ctx, id, func() (entity.Checkout, error) {
+		o, fresh, e := s.Repository.Create(ctx, actor.ID, key, b)
+		created = fresh
+		return o, e
+	})
+	// 同一波只有执行插入的请求能得到 201，复用成功结果的重试者得到 200。
+	return order, leader && created, err
 }
 
 // Page 的筛选范围只影响订单列表。标签上的数量始终统计当前用户全部订单。
-func (s Service) Page(ctx context.Context, actor entity.Actor, before int64, status string, limit int) (entity.CheckoutPage, error) {
+func (s *Service) Page(ctx context.Context, actor entity.Actor, before int64, status string, limit int) (entity.CheckoutPage, error) {
 	if !actor.Allows("list") {
 		return entity.CheckoutPage{}, entity.ErrForbidden
 	}
@@ -62,14 +79,14 @@ func (s Service) Page(ctx context.Context, actor entity.Actor, before int64, sta
 }
 
 // Apply 在查库前检查角色，防止越权请求利用不同的状态码猜测订单是否存在。
-func (s Service) Apply(ctx context.Context, actor entity.Actor, id int64, action string) (entity.Checkout, error) {
+func (s *Service) Apply(ctx context.Context, actor entity.Actor, id int64, action string) (entity.Checkout, error) {
 	if !actor.Allows(action) {
 		return entity.Checkout{}, entity.ErrForbidden
 	}
 	return s.Repository.Change(ctx, actor, id, action)
 }
 
-func (s Service) Tasks(ctx context.Context, actor entity.Actor, q entity.TaskQuery) (entity.TaskPage, error) {
+func (s *Service) Tasks(ctx context.Context, actor entity.Actor, q entity.TaskQuery) (entity.TaskPage, error) {
 	status := actor.TaskStatus()
 	if status == "" {
 		return entity.TaskPage{}, entity.ErrForbidden

@@ -1,3 +1,4 @@
+import { ConcurrencyLab } from "./ConcurrencyLab";
 import { AgentDesk } from "./AgentDesk";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -168,7 +169,8 @@ function App({
     Object.hasOwn(pages, name) ||
     name === "support" ||
     name === "assistant" ||
-    name === "agent"
+    name === "agent" ||
+    name === "concurrency"
       ? name
       : "shop";
   const desk = page === "merchant" || page === "support";
@@ -233,7 +235,8 @@ function App({
       setRoute(route);
       changeFilter("");
       open("");
-      if (/^(merchant|support|assistant|agent)(\?|$)/.test(route)) say("");
+      if (/^(merchant|support|assistant|agent|concurrency)(\?|$)/.test(route))
+        say("");
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", navigate);
@@ -372,6 +375,7 @@ function App({
                 href={"#" + id}
                 className={
                   page === id ||
+                  (page === "concurrency" && id === "learn") ||
                   (desk && id === "merchant") ||
                   ((page === "assistant" || page === "agent") &&
                     id === "orders")
@@ -422,6 +426,8 @@ function App({
           <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
+        ) : page === "concurrency" ? (
+          <ConcurrencyLab />
         ) : page === "learn" ? (
           <Learn user={user} />
         ) : page === "assistant" ? (

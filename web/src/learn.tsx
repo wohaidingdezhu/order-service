@@ -69,7 +69,7 @@ const trials = [
   ],
   ["两件商品的输入顺序交换会怎样？", "make integration"],
   ["支付后又收到相同支付请求会怎样？", "make stress"],
-  ["杯子库存不足，先扣的书怎么办？", "make integration"],
+  ["杯子库存不足，书也会被扣掉吗？", "make integration"],
   [
     "整单退款后如何检查流水？",
     "docker compose exec -T db psql -U orders -d orders < docs/reconcile.sql",
@@ -135,7 +135,12 @@ export function Learn({ user }: { user: string }) {
   const [title, desc, code, err, path] = steps[step];
   return (
     <section className="learn">
-      <h1>从变量到一笔订单</h1>
+      <div className="row">
+        <h1>从变量到一笔订单</h1>
+        <a className="desk-link" href="#concurrency">
+          高并发实验室 →
+        </a>
+      </div>
       <p>选择步骤查看数据流。支付阶段的状态校验在获取订单锁之后执行。</p>
       <div className="tabs">
         {steps.map(([name], i) => (

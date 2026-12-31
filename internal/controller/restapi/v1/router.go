@@ -37,7 +37,7 @@ func New(service *order.Service, ping func(context.Context) error, tokens map[st
 	})
 	if shop != nil {
 		tools := assistant.Tools{Rank: rank, Search: search, Products: service.Products, Pending: shop.Repository.PendingSummary}
-		v2.Register(registerSessions(router, tokens), *shop, tools, respondError)
+		v2.Register(registerSessions(router, tokens), shop, tools, respondError)
 	}
 	h := handler{service}
 	api := router.Group("/v1", authenticate(tokens))

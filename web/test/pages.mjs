@@ -136,6 +136,26 @@ try {
     await click("Bob");
     await page.locator(".empty").waitFor();
     await page.getByText("学习地图", { exact: true }).click();
+    await page.getByText("高并发实验室 →").click();
+    await page.getByLabel("并发数").selectOption("128");
+    for (const scene of ["最后一件", "重复下单", "Agent 推进", "并发审批"]) {
+      await click(scene);
+      await click("同时发起请求");
+      const values = page.locator(".wave-counters b");
+      assert.equal(await values.first().textContent(), "1");
+      await click("优化前");
+      assert.equal(await values.first().textContent(), "128");
+      await click("优化后");
+      await click("查看执行结果");
+      assert.deepEqual(await values.allTextContents(), ["1", "1", "127"]);
+      await fits();
+    }
+    await page.getByLabel("并发数").selectOption("512");
+    await click("P99");
+    await page.getByText(/优化版的 P99/).waitFor();
+    await click("同时发起请求");
+    await fits();
+    await page.getByText("← 学习地图").click();
     await page.getByText("403 · 权限不足").waitFor();
     await click("商户");
     await page.getByText("200 · 允许处理").waitFor();
