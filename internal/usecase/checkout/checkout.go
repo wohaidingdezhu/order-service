@@ -9,6 +9,7 @@ import (
 
 	"order-service/internal/entity"
 	"order-service/internal/usecase/agent"
+	"order-service/internal/usecase/flash"
 	"order-service/internal/usecase/inflight"
 )
 
@@ -28,6 +29,7 @@ type placement struct {
 }
 
 type Service struct {
+	Flash      *flash.Service
 	gate       admission
 	pending    inflight.Group[placement, entity.Checkout]
 	Repository Repository

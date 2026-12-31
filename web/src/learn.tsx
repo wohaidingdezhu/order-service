@@ -137,6 +137,9 @@ export function Learn({ user }: { user: string }) {
     <section className="learn">
       <div className="row">
         <h1>从变量到一笔订单</h1>
+        <a className="desk-link" href="#flash">
+          咖啡杯秒杀
+        </a>
         <a className="desk-link" href="#concurrency">
           高并发实验室 →
         </a>

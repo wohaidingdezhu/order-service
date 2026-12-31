@@ -76,6 +76,7 @@ export function ConcurrencyLab({ pool }: { pool: boolean }) {
     <section className="learn waves">
       <div className="row">
         <a href="#learn">← 学习地图</a>
+        <a href="#flash">咖啡杯秒杀</a>
         <a href="#agent">Agent 任务 →</a>
       </div>
       <h1>高并发实验室</h1>

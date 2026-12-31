@@ -4,6 +4,8 @@
 
 **在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
+**咖啡杯秒杀**　在[活动页面](https://wohaidingdezhu.github.io/order-service/#flash)申请名额、刷新、消费消息、重复投递，再到我的订单核对库存与订单。使用 `make dev-flash` 连接真实 Redis、PostgreSQL 和 RabbitMQ。[中文调用链与故障练习](docs/flash.md)。
+
 **高并发实验室**　打开[热点隔离](https://wohaidingdezhu.github.io/order-service/#concurrency?case=pool)，观察 600 人抢杯子时能否单独买书。阅读[连接池排队与背压](docs/isolation.md)。在[交互页面](https://wohaidingdezhu.github.io/order-service/#concurrency)推演抢购、重复下单、Agent 推进与并发审批，对照 128 和 512 并发的[实测数据与练习](docs/concurrency.md)。
 
 **Agent 任务**　在[任务页](https://wohaidingdezhu.github.io/order-service/#agent)创建演示订单，单步执行、刷新、继续运行，再由买家决定是否批准。Pages 模拟流程。本机运行 `make dev-ai` 启用 Qwen 选择只读工具和 PostgreSQL 检查点，`make agent-test` 验证真实模型与审批。[中文实践与源码导读](docs/agent.md)。
@@ -119,6 +121,8 @@ Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社�
 | make integration | 启动本机独立数据库并执行真实 PostgreSQL 集成测试，生成 coverage.out |
 | make integration-all | 联合运行 PostgreSQL、Redis 和 RabbitMQ 集成测试，统计 internal 和 migrations 的语句覆盖率 |
 | make cache-test | 真实 Redis 回源、慢读竞态、库存失效与故障回退测试 |
+| make dev-flash | 启动限量活动 API、缓存与活动消息消费者 |
+| make flash-test | 验证跨实例预占、异步建单、重投与补偿 |
 | make isolation-test | 用 128 人抢购和 600 请求过载两组场景验证连接池隔离与重试 |
 | make load-test | 运行 5 轮并发实验，默认 128 个请求，可用 WAVE_SIZE=512 调整 |
 | make stress | 将并发一致性测试各重复 10 轮 |

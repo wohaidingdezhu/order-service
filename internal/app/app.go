@@ -14,13 +14,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/delivery"
 	"order-service/internal/infrastructure/catalog"
+	flashredis "order-service/internal/infrastructure/flash"
 	"order-service/internal/infrastructure/knowledge"
 	"order-service/internal/infrastructure/ollama"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
 	"order-service/internal/usecase/assistant"
 	"order-service/internal/usecase/checkout"
+	"order-service/internal/usecase/flash"
 	"order-service/internal/usecase/order"
 	"order-service/migrations"
 )
@@ -102,6 +105,25 @@ func Run(ctx context.Context, args []string) error {
 		search = kb.Search
 	}
 	shopService := &checkout.Service{Repository: shop}
+	if os.Getenv("SHOP_FLASH") == "1" {
+		addr, url := os.Getenv("REDIS_ADDR"), os.Getenv("AMQP_URL")
+		if addr == "" || url == "" {
+			return errors.New("请使用 make dev-flash 配置活动服务")
+		}
+		if _, err = db.Exec(ctx, "SELECT id FROM flash_claims LIMIT 0"); err != nil {
+			return errors.New("请运行 make migrate-up 升级活动表")
+		}
+		seats := flashredis.New(addr, os.Getenv("REDIS_PASSWORD"), "shiwu:flash:mug:v1")
+		defer seats.Client.Close()
+		shopService.Flash = &flash.Service{Store: shop, Seats: seats}
+		// 本机单命令演示独立队列。退出时先停消费，再关闭 Redis 和数据库。
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			delivery.FlashPipeline(shopService.Flash, delivery.FlashQueue).Run(worker, url)
+		}()
+		defer func() { stop(); <-finished }()
+	}
 	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
 		shopService.Plan = ollama.Plan
 	}

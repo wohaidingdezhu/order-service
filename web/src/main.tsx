@@ -1,3 +1,4 @@
+import { FlashSale } from "./FlashSale";
 import { ConcurrencyLab } from "./ConcurrencyLab";
 import { AgentDesk } from "./AgentDesk";
 import { useEffect, useState, useRef } from "react";
@@ -170,6 +171,7 @@ function App({
     name === "support" ||
     name === "assistant" ||
     name === "agent" ||
+    name === "flash" ||
     name === "concurrency"
       ? name
       : "shop";
@@ -235,7 +237,11 @@ function App({
       setRoute(route);
       changeFilter("");
       open("");
-      if (/^(merchant|support|assistant|agent|concurrency)(\?|$)/.test(route))
+      if (
+        /^(merchant|support|assistant|agent|flash|concurrency)(\?|$)/.test(
+          route,
+        )
+      )
         say("");
       window.scrollTo(0, 0);
     };
@@ -375,7 +381,8 @@ function App({
                 href={"#" + id}
                 className={
                   page === id ||
-                  (page === "concurrency" && id === "learn") ||
+                  ((page === "concurrency" || page === "flash") &&
+                    id === "learn") ||
                   (desk && id === "merchant") ||
                   ((page === "assistant" || page === "agent") &&
                     id === "orders")
@@ -426,6 +433,11 @@ function App({
           <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
+        ) : page === "flash" ? (
+          <FlashSale
+            user={user}
+            price={products.find((p) => p.sku === "GO-MUG")?.price_cents}
+          />
         ) : page === "concurrency" ? (
           <ConcurrencyLab
             pool={new URLSearchParams(params).get("case") === "pool"}
@@ -441,6 +453,9 @@ function App({
           <>
             <div className="row">
               <h1>我的订单</h1>
+              <a className="desk-link" href="#flash">
+                咖啡杯秒杀
+              </a>
               <a className="desk-link" href="#agent">
                 Agent 任务
               </a>

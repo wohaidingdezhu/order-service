@@ -1,3 +1,4 @@
+import { flashDemo } from "./flash.mjs";
 import { workflow } from "./workflow.mjs";
 import { catalog } from "./catalog.mjs";
 
@@ -58,6 +59,10 @@ export function transact(db, owner, path, body, key) {
   }
   const staff = owner === "merchant" || owner === "support";
   if (!staff && owner !== "alice" && owner !== "bob") throw Error("未知身份");
+  if (path === "/flash")
+    return flashDemo(db, owner, body, (basket, request) =>
+      transact(db, owner, "/place", basket, request),
+    );
   if (path.startsWith("/agent/runs"))
     return workflow(db, owner, path, body, (next) =>
       transact(db, owner, next, null, ""),
@@ -207,9 +212,9 @@ export async function demo(owner, path, body, key) {
 // 本地开发服务器为允许的请求附加令牌，React 无法读取 .env。
 export async function api(owner, path, body, key) {
   const place = path === "/place";
-  const agent = path.startsWith("/agent/runs");
+  const command = path.startsWith("/agent/runs") || path === "/flash";
   const read =
-    (agent && !body) ||
+    (command && !body) ||
     path === "/products" ||
     path === "/orders" ||
     path === "/tasks";
@@ -222,13 +227,13 @@ export async function api(owner, path, body, key) {
         method: read ? "GET" : "POST",
         headers: {
           "X-Shop-User": owner,
-          ...(agent ? { "Content-Type": "application/json" } : {}),
+          ...(command ? { "Content-Type": "application/json" } : {}),
           ...(place
             ? { "Idempotency-Key": key, "Content-Type": "application/json" }
             : {}),
         },
-        body: place || (agent && !read) ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(agent ? 20000 : 10000),
+        body: place || (command && !read) ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(command ? 20000 : 10000),
       },
     );
     const data = await response.json();

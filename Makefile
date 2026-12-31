@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make dev-flash  运行秒杀 API、Redis 和 RabbitMQ 消费者    make flash-test  验证断点补偿'
 	@echo 'make isolation-test  验证 128 人抢购、600 请求过载与普通订单隔离'
 	@echo 'make load-test  执行 5 轮隔离并发测试，WAVE_SIZE 指定并发数（2 到 512）'
 	@echo 'make agent-test  真实 Qwen 工具选择、恢复与人工审批测试'
@@ -162,3 +163,16 @@ isolation-test: compose-up
 	$(MAKE) measure-isolation
 measure-isolation:
 	@MEASURE_ISOLATION=1 TEST_DATABASE_URL="$$DATABASE_URL" go test -count=5 -v -run '^Test(HotSKUIsolation|CheckoutOverload)$$' ./integration-test
+
+.PHONY: dev-flash flash-test run-flash check-flash
+dev-flash: init .env.mq .env.cache
+	docker compose up -d --wait db rabbit cache
+	$(MAKE) demo-db
+	$(MAKE) run-flash
+run-flash:
+	@SHOP_FLASH=1 REDIS_ADDR="127.0.0.1:$$REDIS_PORT" AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" go run ./cmd/app
+flash-test: init .env.mq .env.cache
+	docker compose up -d --wait db rabbit cache
+	$(MAKE) check-flash
+check-flash:
+	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" TEST_DATABASE_URL="$$DATABASE_URL" go test -count=1 -race -v -run '^TestFlash' ./integration-test

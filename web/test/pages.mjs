@@ -201,6 +201,18 @@ try {
     await click("批准并取消订单");
     await page.getByText("订单已取消，库存已回补。").waitFor();
     await fits();
+    await page.goto(base + "#flash");
+    await click("申请抢购");
+    await page.getByText("名额已预占，等待建单").waitFor();
+    await page.reload();
+    await click("消费消息并建单");
+    await page.getByText(/已生成订单 #/).waitFor();
+    await click("模拟重复投递");
+    await page.getByText(/已复用原订单/).waitFor();
+    await page.getByText("查看 128 位买家的并发测试").click();
+    await fits();
+    await page.reload();
+    await page.getByText(/已生成订单 #/).waitFor();
     // 当前浏览器上下文只属于本次测试，用 25 笔合成待办覆盖首屏之外的单号。
     await page.evaluate(() => {
       const key = "shiwu-store-v1";

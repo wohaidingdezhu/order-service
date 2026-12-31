@@ -25,6 +25,9 @@ var roles string
 //go:embed 005_agent.up.sql
 var runs string
 
+//go:embed 006_flash.up.sql
+var flash string
+
 //go:embed demo.sql
 var demo string
 
@@ -38,7 +41,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, seed bool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS order_schema_versions (version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		for i, sql := range []string{initial, checkout, delivery, roles, runs} {
+		for i, sql := range []string{initial, checkout, delivery, roles, runs, flash} {
 			version := i + 1
 			tag, err := tx.Exec(ctx, "INSERT INTO order_schema_versions(version) VALUES($1) ON CONFLICT DO NOTHING", version)
 			if err != nil {

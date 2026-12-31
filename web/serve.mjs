@@ -63,6 +63,7 @@ createServer(async (req, res) => {
       pathname === "/v2/agent/runs" ||
       (req.method === "POST" &&
         /^\/v2\/agent\/runs\/\d+\/(step|approve|reject|stop)$/.test(pathname));
+    const flash = pathname === "/v2/flash";
     const allowed =
       req.method === "GET"
         ? /^\/(v1\/products|v2\/orders|v2\/tasks)$/
@@ -70,7 +71,7 @@ createServer(async (req, res) => {
     if (
       !access ||
       !["GET", "POST"].includes(req.method) ||
-      (!agent && !stream && !allowed.test(pathname))
+      (!agent && !flash && !stream && !allowed.test(pathname))
     )
       return send(404, "{}");
     let body = "";
@@ -119,7 +120,8 @@ createServer(async (req, res) => {
       return;
     }
     const retry = result.headers.get("Retry-After");
-    if (retry && result.status === 503) res.setHeader("Retry-After", retry);
+    if (retry && (result.status === 503 || result.status === 429))
+      res.setHeader("Retry-After", retry);
     const source = result.headers.get("X-Catalog-Source");
     if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());

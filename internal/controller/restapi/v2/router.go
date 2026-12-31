@@ -17,6 +17,7 @@ import (
 
 func Register(group *gin.RouterGroup, service *checkout.Service, tools assistant.Tools, fail func(*gin.Context, error)) {
 	group.POST("/assistant/stream", stream(tools, fail))
+	registerFlash(group, service.Flash, fail)
 	registerRuns(group, &agent.Service{Store: service.Repository, Plan: service.Plan}, fail)
 	group.POST("/orders", func(c *gin.Context) {
 		var b entity.Basket

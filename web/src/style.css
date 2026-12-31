@@ -1679,3 +1679,88 @@ pre {
     padding: 11px 0;
   }
 }
+.flash-product {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 4vw, 36px);
+  background: #fbefd9;
+  padding: 18px;
+  border-radius: 16px;
+  color: #623c19;
+}
+.flash-product .art {
+  width: 36%;
+  max-width: 205px;
+  flex-shrink: 0;
+  height: auto;
+}
+.flash-product h2 {
+  margin: 6px 0 16px;
+}
+.flash-product p {
+  margin: 4px 0 0;
+  color: #72502f;
+}
+.flash-result {
+  margin: 22px 0 16px;
+  color: var(--green);
+}
+.flash-actions {
+  justify-content: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.flash-actions button {
+  font-size: 14px;
+}
+.flash-steps {
+  list-style: none;
+  padding: 0;
+  counter-reset: step;
+  margin: 18px 0;
+}
+.flash-steps li {
+  position: relative;
+  counter-increment: step;
+  padding: 0 0 15px 45px;
+}
+.flash-steps li:before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  background: #ecf0ec;
+  color: #45655b;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  font-weight: 700;
+}
+.flash-steps li.lit:before {
+  background: #12634c;
+  color: white;
+}
+.flash-steps p {
+  margin: 5px 0 0;
+}
+.flash details {
+  margin: 12px 0 24px;
+}
+@media (max-width: 560px) {
+  .flash-product {
+    padding: 12px 6px;
+    font-size: 13px;
+  }
+  .flash-product p,
+  .flash-product small {
+    font-size: 12px;
+  }
+  .flash-product h2 {
+    font-size: 17px;
+  }
+  .flash-result {
+    flex-wrap: wrap;
+  }
+}

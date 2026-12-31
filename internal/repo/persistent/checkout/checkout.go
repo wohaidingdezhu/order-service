@@ -141,12 +141,9 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 		if short {
 			return entity.ErrStock
 		}
-		result, err = scan(tx.QueryRow(ctx, "INSERT INTO checkouts(owner_id,request_key,items,coupon,total_cents) VALUES($1,$2,$3,$4,$5) RETURNING "+cols, user, key, items, b.Coupon, total))
-		if err != nil {
-			return err
-		}
-		created = true
-		return record(ctx, tx, result, entity.Buyer)
+		result, err = insertCheckout(ctx, tx, user, key, items, b.Coupon, total)
+		created = err == nil
+		return err
 	})
 	if err != nil {
 		return entity.Checkout{}, false, fmt.Errorf("checkout: %w", err)
@@ -155,6 +152,15 @@ func (s Store) Create(ctx context.Context, user, key string, b entity.Basket) (e
 		s.Invalidate(ctx)
 	}
 	return result, created, nil
+}
+
+// 普通下单与秒杀共用落单逻辑。调用者必须先锁定商品，金额来自服务端价格快照。
+func insertCheckout(ctx context.Context, tx pgx.Tx, user, key string, items []entity.Snapshot, coupon string, total int64) (entity.Checkout, error) {
+	result, err := scan(tx.QueryRow(ctx, "INSERT INTO checkouts(owner_id,request_key,items,coupon,total_cents) VALUES($1,$2,$3,$4,$5) RETURNING "+cols, user, key, items, coupon, total))
+	if err != nil {
+		return entity.Checkout{}, err
+	}
+	return result, record(ctx, tx, result, entity.Buyer)
 }
 
 func record(ctx context.Context, tx pgx.Tx, o entity.Checkout, actor entity.Role) error {

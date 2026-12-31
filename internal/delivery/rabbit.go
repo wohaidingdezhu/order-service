@@ -77,8 +77,15 @@ func Handle(ctx context.Context, db *pgxpool.Pool, msg amqp.Delivery) error {
 	return msg.Ack(false)
 }
 
+// Pipeline 让不同队列共享发布确认、手动应答、重连和退避逻辑。
+type Pipeline struct {
+	Name   string
+	Relay  func(context.Context, Publish) (bool, error)
+	Handle func(context.Context, amqp.Delivery) error
+}
+
 // session 采用独立的发送、消费通道。每次最多取 8 条未确认消息。
-func session(ctx context.Context, db *pgxpool.Pool, url string) error {
+func (p Pipeline) session(ctx context.Context, url string) error {
 	conn, err := amqp.DialConfig(url, amqp.Config{Heartbeat: 10 * time.Second, Dial: amqp.DefaultDial(5 * time.Second)})
 	if err != nil {
 		return errors.New("无法连接 RabbitMQ，请检查服务和凭证")
@@ -88,10 +95,10 @@ func session(ctx context.Context, db *pgxpool.Pool, url string) error {
 	if err != nil {
 		return err
 	}
-	if err = Declare(out, Queue); err != nil {
+	if err = Declare(out, p.Name); err != nil {
 		return err
 	}
-	publish, err := Publisher(out, Queue)
+	publish, err := Publisher(out, p.Name)
 	if err != nil {
 		return err
 	}
@@ -102,11 +109,11 @@ func session(ctx context.Context, db *pgxpool.Pool, url string) error {
 	if err = in.Qos(8, 0, false); err != nil {
 		return err
 	}
-	messages, err := in.Consume(Queue, "", false, false, false, false, nil)
+	messages, err := in.Consume(p.Name, "", false, false, false, false, nil)
 	if err != nil {
 		return err
 	}
-	slog.Info("订单消息处理已启动", "queue", Queue)
+	slog.Info("订单消息处理已启动", "queue", p.Name)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -118,14 +125,14 @@ func session(ctx context.Context, db *pgxpool.Pool, url string) error {
 				return errors.New("消费通道已关闭")
 			}
 			work, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err = Handle(work, db, m)
+			err = p.Handle(work, m)
 			cancel()
 			if err != nil {
 				return err
 			}
 		case <-timer.C:
 			work, cancel := context.WithTimeout(ctx, 10*time.Second)
-			found, err := RelayOne(work, db, publish)
+			found, err := p.Relay(work, publish)
 			cancel()
 			if err != nil {
 				return err
@@ -141,10 +148,19 @@ func session(ctx context.Context, db *pgxpool.Pool, url string) error {
 
 // Run 连接掉线时重新声明队列并恢复。连续故障使用有上限的退避，避免忙等。
 func Run(ctx context.Context, db *pgxpool.Pool, url string) {
+	p := Pipeline{
+		Name:   Queue,
+		Relay:  func(ctx context.Context, publish Publish) (bool, error) { return RelayOne(ctx, db, publish) },
+		Handle: func(ctx context.Context, msg amqp.Delivery) error { return Handle(ctx, db, msg) },
+	}
+	p.Run(ctx, url)
+}
+
+func (p Pipeline) Run(ctx context.Context, url string) {
 	delay := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
-		err := session(ctx, db, url)
+		err := p.session(ctx, url)
 		if ctx.Err() != nil {
 			return
 		}

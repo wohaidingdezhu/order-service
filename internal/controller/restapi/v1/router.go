@@ -105,6 +105,14 @@ func respondError(c *gin.Context, err error) {
 		fail(c, 404, "product_not_found", "商品不存在")
 	case errors.Is(err, entity.ErrOrder):
 		fail(c, 404, "order_not_found", "订单不存在")
+	case errors.Is(err, entity.ErrFlashUnavailable):
+		fail(c, 503, "flash_unavailable", "活动暂不可用，本地体验请使用 make dev-flash")
+	case errors.Is(err, entity.ErrFlashFull):
+		fail(c, 409, "flash_full", "当前活动名额已满，请查询已有申请")
+	case errors.Is(err, entity.ErrFlashClosed):
+		fail(c, 409, "flash_closed", "场次已更新，请刷新后重新确认")
+	case errors.Is(err, entity.ErrFlashRate):
+		fail(c, 429, "flash_rate", "提交过于频繁，请等 1 秒并查询申请")
 	case errors.Is(err, entity.ErrCheckoutBusy):
 		c.Header("Retry-After", "1")
 		fail(c, http.StatusServiceUnavailable, "checkout_busy", "下单队列已满，请至少等 1 秒再用原请求编号重试")
