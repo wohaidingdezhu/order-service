@@ -77,19 +77,19 @@ func TestConcurrentAcrossRouters(t *testing.T) {
 func TestConcurrentAgentBusy(t *testing.T) {
 	l := setup(t)
 	started, release := make(chan struct{}), make(chan struct{})
-	l.restartAgent(t, func(ctx context.Context, _ string, _ []string, _ []string) (string, error) {
+	l.restartAgent(t, func(ctx context.Context, _ string, _ []string, _ []string) (entity.ToolChoice, error) {
 		select {
 		case <-started:
 			// 只有第一个任务真正退出，第二个任务的下一检查点才能重新获得模型名额。
-			return "count_items", nil
+			return entity.ToolChoice{Tool: "count_items"}, nil
 		default:
 			close(started)
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return entity.ToolChoice{}, ctx.Err()
 		case <-release:
-			return "count_items", nil
+			return entity.ToolChoice{Tool: "count_items"}, nil
 		}
 	})
 	for i := 1; i <= 2; i++ {
@@ -109,7 +109,7 @@ func TestConcurrentAgentBusy(t *testing.T) {
 	expect(t, l.runRequest("b", "/1/stop", `{"version":0}`), 404)
 	expect(t, l.runRequest("a", "/1/stop", `{"version":1}`), 409)
 	other := l.advance(t, 2, "step", 0)
-	if other.Steps[0].Source != "模型忙 · 规则回退" {
+	if other.Steps[0].Source != "模型忙 · 规则回退" || other.Steps[0].Inference != nil {
 		t.Fatal(other)
 	}
 	// 终止不需要等待慢模型。旧结果返回后也不能复活已终止的任务。

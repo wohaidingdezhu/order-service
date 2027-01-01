@@ -5,11 +5,22 @@
 ## 先看一次真实请求
 
 1. 在项目根目录运行 `make observe`。需要 Go、Docker Compose 和可用的 18080、13000、19090、16686 端口。若已启动本机订单 API，先停止那个进程。初次运行会拉取镜像并编译 Linux 版 API。
-2. 运行 `make observe-check`，使用 Python 3 检查采集、告警规则、数据源和 20 个面板的查询。打开 [Grafana](http://127.0.0.1:13000/d/shiwu-orders) 和 [Prometheus](http://127.0.0.1:19090/alerts)。
+2. 运行 `make observe-check`，使用 Python 3 检查采集、告警规则、数据源和 24 个面板的查询。打开 [Grafana](http://127.0.0.1:13000/d/shiwu-orders) 和 [Prometheus](http://127.0.0.1:19090/alerts)。
 3. 运行 `make trace-check` 可在隔离商店创建模拟订单并演练审批重放，详见[Jaeger 请求追踪](tracing.md)。另开终端，进入 web 目录，首次运行 `npm ci`，随后执行 `npm run dev`。在[本机秒杀页](http://127.0.0.1:5177/#flash)提交一笔申请，去「我的订单」取消它。回到 Grafana 看 HTTP 202 和普通订单操作。若没有新流量，速率曲线可能为空。一次操作在相邻采样之间完成时，瞬时队列也可能一直显示 0。
 4. 停止前端后执行 `make observe-down`。监控实验使用独立的临时数据库和消息队列，停止后实验数据会丢失，日常开发订单库独立保留。
 
 这个 Compose 环境只用于本机练习。主机通过回环地址访问 API、Grafana 和 Prometheus，Grafana 开启匿名只读。指标端口只供容器网络访问。日常开发服务默认不开启采集。需要单独调试时可用 `METRICS_ADDR=127.0.0.1:19091 make dev-flash` 后访问 [独立指标端口](http://127.0.0.1:19091/metrics)。不要将实验端口或 Grafana 匿名访问暴露到公网。
+
+## Agent 规划与推理
+
+在空闲实验环境使用 `make observe-ai` 和[真实模型练习](agent.md#如何确认这一步调用了模型)。默认 `make observe` 不启动模型，四个面板可能显示零值或无数据。
+
+| 面板 | 读法 |
+| --- | --- |
+| 规划结果 | `shiwu_agent_plans_total` 按 ok、busy、fallback、canceled 分组。busy 表示没有获得推理名额，fallback 表示已尝试调用但未得到有效选择 |
+| 请求平均耗时 | 模型请求耗时总和的增长率除以次数增长率。没有请求时保留空白，避免把空闲误读成零延迟 |
+| 输入和输出 Token | `shiwu_agent_tokens_total` 按 input、output 分组。仅包含模型完整报告的计数，不以字符数估算 |
+| 请求 P95 | 根据 `shiwu_agent_model_seconds_bucket` 最近一分钟的直方图估算。少量样本应看单次记录，busy 不参与耗时统计 |
 
 ## 如何从指标定位等待发生在哪里
 

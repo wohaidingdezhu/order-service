@@ -2,6 +2,7 @@ package ollama
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,4 +66,32 @@ func TestLocalModel(t *testing.T) {
 		t.Logf("%s → %s，耗时 %v", tc.question, tc.titles[got], time.Since(start))
 	}
 	t.Logf("本机语义样例命中 %d/%d", hits, len(cases))
+}
+
+// 计量与工具校验相互独立。模型报告非法名称时仍要计入已用资源，缺失计量时不编造数字。
+func TestPlanUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name, choice, counts string
+		valid, measured      bool
+	}{
+		{"完整", "inspect_order", `"prompt_eval_count":109,"eval_count":11`, true, true},
+		{"越权", "refund", `"prompt_eval_count":109,"eval_count":11`, false, true},
+		{"缺失", "inspect_order", `"eval_count":11`, true, false},
+		{"负数", "inspect_order", `"prompt_eval_count":-1,"eval_count":11`, true, false},
+		{"超出预算", "inspect_order", `"prompt_eval_count":109,"eval_count":33`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"done":true,"message":{"content":"{\"title\":\"%s\"}"},%s}`, tc.choice, tc.counts)
+			}))
+			defer server.Close()
+			got, err := plan(t.Context(), server.URL, "未查询", nil, []string{"inspect_order", "count_items"})
+			if (err == nil) != tc.valid || (got.Usage != nil) != tc.measured || tc.valid && got.Tool != tc.choice || !tc.valid && got.Tool != "" {
+				t.Fatal(got, err)
+			}
+			if u := got.Usage; u != nil && (u.Input != 109 || u.Output != 11) {
+				t.Fatal(u)
+			}
+		})
+	}
 }

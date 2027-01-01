@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"order-service/internal/entity"
 )
 
 // 从同一条起跑线发出一波请求。计时包含 Gin、JWT、连接池排队和真实 SQL，不包含网络与建表。
@@ -100,14 +102,14 @@ func TestContention(t *testing.T) {
 	t.Run("step", func(t *testing.T) {
 		l := setup(t)
 		var calls atomic.Int32
-		l.restartAgent(t, func(ctx context.Context, _ string, _ []string, allowed []string) (string, error) {
+		l.restartAgent(t, func(ctx context.Context, _ string, _ []string, allowed []string) (entity.ToolChoice, error) {
 			calls.Add(1)
 			// 控制耗时，只度量调用放大，不依赖下载模型或机器推理速度。
 			select {
 			case <-ctx.Done():
-				return "", ctx.Err()
+				return entity.ToolChoice{}, ctx.Err()
 			case <-time.After(100 * time.Millisecond):
-				return allowed[0], nil
+				return entity.ToolChoice{Tool: allowed[0]}, nil
 			}
 		})
 		expect(t, l.checkout("a", "", "test", basket), 201)

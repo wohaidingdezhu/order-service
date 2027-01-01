@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/entity"
 	"order-service/internal/infrastructure/monitor"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
@@ -25,7 +26,9 @@ func TestTracing(t *testing.T) {
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 	l := setupWithTracer(t, monitor.NewTimings())
 	shop := &checkout.Service{Repository: shopdb.Store{DB: l.db}}
-	shop.Plan = func(context.Context, string, []string, []string) (string, error) { return "untrusted-choice", nil }
+	shop.Plan = func(context.Context, string, []string, []string) (entity.ToolChoice, error) {
+		return entity.ToolChoice{Tool: "untrusted-choice", Usage: &entity.TokenUsage{Input: 103, Output: 8}}, nil
+	}
 	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, monitor.TraceRequests(tp))
 	l.login(t)
 	if len(rec.Ended()) != 0 {
@@ -52,7 +55,7 @@ func TestTracing(t *testing.T) {
 	}
 	readRun(t, l.runRequest("a", "", `{"order_id":1}`))
 	first := l.advance(t, 1, "step", 0)
-	if first.Steps[0].Source != "规则回退" {
+	if first.Steps[0].Source != "规则回退" || first.Steps[0].Inference == nil || first.Steps[0].Inference.Usage == nil || first.Steps[0].Inference.Usage.Input != 103 {
 		t.Fatal("未拦截非法工具")
 	}
 	l.advance(t, 1, "step", 1)
@@ -61,7 +64,15 @@ func TestTracing(t *testing.T) {
 	before := len(rec.Ended())
 	l.advance(t, 1, "approve", 3)
 	event := false
+	measured := 0
 	for i, s := range rec.Ended() {
+		if s.Name() == "agent.plan" {
+			for _, a := range s.Attributes() {
+				if a.Key == "agent.input_tokens" && a.Value.AsInt64() == 103 {
+					measured++
+				}
+			}
+		}
 		fields := fmt.Sprint(s.Name(), s.Attributes(), s.Events(), s.Status())
 		for _, secret := range []string{"private-key", "untrusted-choice", "GO-MUG", "SAVE10", "/runs/1/", l.access["a"], "SELECT ", "INSERT INTO", "订单 #"} {
 			if strings.Contains(fields, secret) {
@@ -76,6 +87,9 @@ func TestTracing(t *testing.T) {
 				event = event || e.Name == "agent.replay"
 			}
 		}
+	}
+	if measured != 2 {
+		t.Fatal("应有两次模型计量，实际", measured)
 	}
 	if !event {
 		t.Fatal("重放标志缺失")

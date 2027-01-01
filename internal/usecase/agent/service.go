@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -23,7 +24,15 @@ type Store interface {
 	CommitRun(context.Context, entity.Actor, int64, string, int, entity.Observation) (entity.Run, error)
 }
 
-type Planner func(ctx context.Context, status string, completed, allowed []string) (string, error)
+type Planner func(ctx context.Context, status string, completed, allowed []string) (entity.ToolChoice, error)
+
+// PlanSample 描述一次规划尝试。即使之后事务冲突、请求取消，已经消耗的计算资源也应计入监控。
+type PlanSample struct {
+	Result  string
+	Elapsed time.Duration
+	Usage   *entity.TokenUsage
+}
+
 type commandKey struct {
 	owner   string
 	run     int64
@@ -37,6 +46,7 @@ type Service struct {
 	planning  atomic.Bool
 	Store     Store
 	Plan      Planner
+	OnPlan    func(PlanSample)
 }
 
 func (s *Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {
@@ -143,6 +153,7 @@ func (s *Service) choose(ctx context.Context, r entity.Run, allowed []string) en
 	// 会让两个请求都看到空闲。这个标志只管本实例，跨实例的步骤版本仍由数据库校验。
 	if !s.planning.CompareAndSwap(false, true) {
 		fallback.Source = "模型忙 · 规则回退"
+		s.observe(ctx, PlanSample{Result: "busy"})
 		return fallback
 	}
 	defer s.planning.Store(false)
@@ -155,9 +166,31 @@ func (s *Service) choose(ctx context.Context, r entity.Run, allowed []string) en
 		status = r.Order.Status
 	}
 	// 给规划器独立副本。即使它改动切片，也不会改变稍后用于校验返回值的白名单。
+	start := time.Now()
 	choice, err := s.Plan(ctx, status, done, slices.Clone(allowed))
-	if err != nil || !slices.Contains(allowed, choice) {
-		return fallback
+	sample := PlanSample{Elapsed: time.Since(start), Usage: choice.Usage, Result: "ok"}
+	step := fallback
+	switch {
+	case ctx.Err() != nil:
+		sample.Result = "canceled"
+	case err != nil || !slices.Contains(allowed, choice.Tool):
+		sample.Result = "fallback"
+	default:
+		step.Tool, step.Source = choice.Tool, "本机 Qwen"
 	}
-	return entity.Observation{Tool: choice, Source: "本机 Qwen"}
+	// 时钟由 Go 控制，计时包括 HTTP 往返和输出校验，不包含后续 SQL、工具执行和人工等待。
+	step.Inference = &entity.Inference{DurationMS: sample.Elapsed.Milliseconds(), Usage: sample.Usage}
+	s.observe(ctx, sample)
+	return step
+}
+
+func (s *Service) observe(ctx context.Context, sample PlanSample) {
+	span := trace.SpanFromContext(ctx)
+	span.SetAttributes(attribute.String("agent.plan_result", sample.Result))
+	if u := sample.Usage; u != nil {
+		span.SetAttributes(attribute.Int("agent.input_tokens", u.Input), attribute.Int("agent.output_tokens", u.Output))
+	}
+	if s.OnPlan != nil {
+		s.OnPlan(sample)
+	}
 }

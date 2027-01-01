@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make observe-ai  临时商店接入本机 Qwen、Prometheus、Grafana 和 Jaeger'
 	@echo 'make trace-check  在 make observe 启动的临时商店演练行锁和审批重放'
 	@echo "make queue-bench  测量不同队列长度下的名额归还和补票开销"
 	@echo "make go-lab  核心示例与并发测试    make go-bench  对比内存分配"
@@ -153,7 +154,8 @@ evaluate-guide:
 agent-test: model-up compose-up
 	$(MAKE) check-agent
 check-agent:
-	@TEST_DATABASE_URL="$$DATABASE_URL" TEST_AGENT_MODEL=1 go test -count=1 -v ./integration-test -run '^TestAgentModel$$'
+	@mkdir -p bin
+	@EXPORT_AGENT_SAMPLE=1 TEST_DATABASE_URL="$$DATABASE_URL" TEST_AGENT_MODEL=1 go test -count=1 -v ./integration-test -run '^TestAgentModel$$'
 
 # 固定轮数、独立 schema，不在主订单库制造测试订单。
 measure-waves: export WAVE_SIZE ?= 128
@@ -195,19 +197,21 @@ run-soak:
 	@TEST_DATABASE_URL="$$DATABASE_URL" go test -v -count=1 -run '^TestSustainedCheckout$$' $(if $(PROFILING),-o bin/soak.test -cpuprofile="$(CURDIR)/bin/soak.cpu") ./integration-test
 
 # 独立临时监控栈，主机只绑定回环地址。凭证和二进制均不入库。
-.PHONY: observe start-observe observe-down
+.PHONY: observe observe-ai start-observe observe-down
 OBSERVE = docker compose --env-file .env --env-file .env.staff --env-file .env.mq --env-file .env.cache --env-file .env.monitor -f deployments/monitor/compose.yaml
 .env.monitor:
 	@umask 077; set -eC; secret=$$(openssl rand -hex 32); echo "GRAFANA_PASSWORD=$$secret" > .env.monitor
 observe: init .env.mq .env.cache .env.monitor
 	$(MAKE) start-observe
+observe-ai: model-up .env.mq .env.cache .env.monitor
+	$(MAKE) start-observe LAB_AI=1
 start-observe:
 	@case "$$HTTP_ADDR" in 127.0.0.1:*) ;; *) echo "HTTP_ADDR 必须绑定本机"; exit 1;; esac
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/metrics-api ./cmd/app
-	$(OBSERVE) up -d --wait
+	$(OBSERVE) $(if $(LAB_AI),-f deployments/monitor/ai.yaml) up -d --wait
 	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090   Jaeger http://127.0.0.1:16686'
 observe-down:
-	$(OBSERVE) down
+	$(OBSERVE) -f deployments/monitor/ai.yaml down
 
 .PHONY: compare run-compare
 compare: compose-up

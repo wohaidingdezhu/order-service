@@ -46,6 +46,7 @@ type Service struct {
 	pending    inflight.Group[placement, entity.Checkout]
 	Repository Repository
 	Plan       agent.Planner
+	OnPlan     func(agent.PlanSample)
 	// 服务启动前注入。并发回调只处理聚合统计，不能阻塞业务请求。
 	OnAttempt func(Attempt)
 }

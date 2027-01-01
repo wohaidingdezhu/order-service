@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	v1 "order-service/internal/controller/restapi/v1"
@@ -104,7 +106,9 @@ func TestConcurrentAgentApproval(t *testing.T) {
 	if string(expect(t, l.runRequest("b", "", ""), 200)) != "[]" {
 		t.Fatal("跨账号可见")
 	}
-	l.restartAgent(t, func(context.Context, string, []string, []string) (string, error) { return "count_items", nil })
+	l.restartAgent(t, func(context.Context, string, []string, []string) (entity.ToolChoice, error) {
+		return entity.ToolChoice{Tool: "count_items"}, nil
+	})
 	wins := 0
 	for _, w := range burst(6, func(int) *httptest.ResponseRecorder { return l.runRequest("a", "/1/step", `{"version":0}`) }) {
 		if w.Code == 200 {
@@ -148,7 +152,9 @@ func TestAgentDecisions(t *testing.T) {
 					expect(t, l.checkout(operator(action), "/1/"+action, "", ""), 200)
 				}
 			}
-			l.restartAgent(t, func(context.Context, string, []string, []string) (string, error) { return "refund", nil })
+			l.restartAgent(t, func(context.Context, string, []string, []string) (entity.ToolChoice, error) {
+				return entity.ToolChoice{Tool: "refund"}, nil
+			})
 			r := readRun(t, l.runRequest("a", "", `{"order_id":1}`))
 			if mode == "stop" {
 				if l.advance(t, r.ID, "stop", 0).Phase != "stopped" {
@@ -216,26 +222,83 @@ func TestAgentModel(t *testing.T) {
 		t.Skip("make agent-test")
 	}
 	l := setup(t)
-	l.restartAgent(t, ollama.Plan)
+	var calls atomic.Int32
+	planner := func(ctx context.Context, status string, completed, allowed []string) (entity.ToolChoice, error) {
+		calls.Add(1)
+		return ollama.Plan(ctx, status, completed, allowed)
+	}
+	l.restartAgent(t, planner)
 	expect(t, l.checkout("a", "", "model", basket), 201)
 	r := readRun(t, l.runRequest("a", "", `{"order_id":1}`))
-	for i := range 3 {
-		if i == 1 {
-			l.restartAgent(t, ollama.Plan)
-		}
-		r = l.advance(t, r.ID, "step", i)
-		t.Log(r.Steps[i].Source, r.Steps[i].Tool)
-		if r.Steps[i].Source == "规则回退" || i == 0 && r.Steps[i].Source != "本机 Qwen" {
-			t.Fatal("没有得到有效模型决策")
+	// 第一轮并发模拟多标签页。直接统计实际规划器入口，不能只靠成功的 HTTP 数推断调用次数。
+	const concurrency = 16
+	wins := 0
+	for _, w := range burst(concurrency, func(int) *httptest.ResponseRecorder {
+		return l.runRequest("a", "/1/step", `{"version":0}`)
+	}) {
+		if w.Code == 200 {
+			wins++
+			r = readRun(t, w)
+		} else {
+			expect(t, w, 409)
 		}
 	}
-	if r.Phase != "review" {
-		t.Fatal(r)
+	if wins != 1 || calls.Load() != 1 {
+		t.Fatalf("首步成功 %d 次，模型调用 %d 次", wins, calls.Load())
+	}
+	t.Logf("首步并发 %d，模型调用 %d，成功 %d", concurrency, calls.Load(), wins)
+	l.restartAgent(t, planner)
+	recovered := readRun(t, l.runRequest("a", "/1", ""))
+	if !reflect.DeepEqual(recovered.Steps, r.Steps) {
+		t.Fatal("重建服务后计量数据未恢复")
+	}
+	r = l.advance(t, r.ID, "step", 1)
+	r = l.advance(t, r.ID, "step", 2)
+	if r.Phase != "review" || len(r.Steps) != 3 {
+		t.Fatal("未进入人工审批")
+	}
+	// 公开样本使用字段白名单，绝不复制订单快照、工具返回内容或身份。
+	type point struct {
+		Options   []string          `json:"options"`
+		Tool      string            `json:"tool"`
+		Inference *entity.Inference `json:"inference,omitempty"`
+	}
+	var points []point
+	measured := 0
+	for _, v := range r.Steps {
+		points = append(points, point{v.Options, v.Tool, v.Inference})
+		if len(v.Options) == 1 {
+			if v.Inference != nil || v.Source != "规则" {
+				t.Fatal("唯一候选不应请求模型")
+			}
+			t.Log("规则", v.Tool)
+			continue
+		}
+		measured++
+		m := v.Inference
+		if v.Source != "本机 Qwen" || m == nil || m.Usage == nil || m.Usage.Input < 1 || m.Usage.Output < 1 {
+			t.Fatal("没有得到真实模型决策或完整 Token 计量")
+		}
+		t.Logf("%s %s %dms 输入=%d 输出=%d", v.Source, v.Tool, m.DurationMS, m.Usage.Input, m.Usage.Output)
 	}
 	l.reconcile(t, 9, 3, 2, 1)
-	l.restartAgent(t, ollama.Plan)
-	if l.advance(t, r.ID, "approve", 3).Phase != "done" {
-		t.Fatal("未完成审批")
+	l.restartAgent(t, planner)
+	for range 2 {
+		if l.advance(t, r.ID, "approve", 3).Phase != "done" {
+			t.Fatal("未完成审批")
+		}
+	}
+	if int(calls.Load()) != measured {
+		t.Fatal("恢复或审批重复调用模型")
 	}
 	l.reconcile(t, 10, 5, 4, 2)
+	if os.Getenv("EXPORT_AGENT_SAMPLE") == "1" {
+		data, err := json.MarshalIndent(points, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile("../bin/agent-sample.json", append(data, '\n'), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

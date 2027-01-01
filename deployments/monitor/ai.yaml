@@ -1,0 +1,28 @@
+# 仅 make observe-ai 使用。只读复用本机模型文件，临时商店的数据库与日常开发库保持隔离。
+services:
+  api:
+    environment:
+      SHOP_LOCAL_MODEL: lab
+    depends_on:
+      labmodel: {condition: service_healthy}
+  labmodel:
+    image: ollama/ollama:0.15.6
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - type: volume
+        source: weights
+        target: /root/.ollama/models
+        read_only: true
+        volume:
+          subpath: models
+    healthcheck:
+      test: ["CMD", "ollama", "show", "qwen2.5:0.5b"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+volumes:
+  weights:
+    external: true
+    name: go-orders-lab_orders_model

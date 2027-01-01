@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, demo } from "./store.mjs";
 import { readCheckpoint, submitOnce } from "./recovery.mjs";
+import {
+  ModelReplay,
+  ModelUsage,
+  UsageSummary,
+  type Measurement,
+} from "./AgentUsage";
 import { meta } from "./catalog.mjs";
 declare const __LOCAL__: boolean;
 const client = __LOCAL__ ? api : demo;
@@ -35,7 +41,13 @@ type Run = {
   id: number;
   phase: keyof typeof phases;
   order: Order;
-  steps: { tool: string; result: string; source: string; options?: string[] }[];
+  steps: {
+    tool: string;
+    result: string;
+    source: string;
+    inference?: Measurement;
+    options?: string[];
+  }[];
   updated_at: string;
 };
 const amount = (o: Order) => "¥" + (o.total_cents / 100).toFixed(2);
@@ -248,6 +260,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         选择待支付或已完成的订单。Agent
         会核对订单、商品和规则，等你批准后才能取消订单或申请退货。
       </p>
+      {!__LOCAL__ && <ModelReplay tools={tools} />}
       {error && <p role="alert">{error}</p>}
       <div className="run-grid">
         <aside>
@@ -371,6 +384,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                   </span>
                 ))}
               </div>
+              {__LOCAL__ && <UsageSummary steps={current.steps} />}
               <ol>
                 {current.steps.map((s, i) => (
                   <li key={i}>
@@ -378,6 +392,9 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                     <small>{s.source}</small>
                     <code>{s.tool}</code>
                     <p>{s.result}</p>
+                    {__LOCAL__ && s.inference && (
+                      <ModelUsage value={s.inference} />
+                    )}
                     {s.options && (
                       <details className="step-info">
                         <summary>查看工具选择与检查点</summary>

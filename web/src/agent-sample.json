@@ -1,0 +1,28 @@
+[
+  {
+    "options": ["inspect_order", "count_items"],
+    "tool": "inspect_order",
+    "inference": {
+      "duration_ms": 569,
+      "usage": {
+        "input": 109,
+        "output": 11
+      }
+    }
+  },
+  {
+    "options": ["read_cancel_rule", "count_items"],
+    "tool": "read_cancel_rule",
+    "inference": {
+      "duration_ms": 611,
+      "usage": {
+        "input": 110,
+        "output": 12
+      }
+    }
+  },
+  {
+    "options": ["count_items"],
+    "tool": "count_items"
+  }
+]

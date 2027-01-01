@@ -5,6 +5,23 @@ import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 
+// --model 用于 make observe-ai。只比较当前测试前后的计数增量，请在无其他任务的实验环境运行。
+const model = process.argv.includes("--model");
+async function counters(request) {
+  const expr =
+    'shiwu_agent_plans_total{result="ok"} or shiwu_agent_tokens_total or shiwu_agent_model_seconds_count';
+  const res = await request.get("http://127.0.0.1:19090/api/v1/query", {
+    params: { query: expr },
+  });
+  const values = (await res.json()).data.result;
+  return Object.fromEntries(
+    values.map(({ metric, value }) => [
+      metric.direction || metric.result || "calls",
+      Number(value[1]),
+    ]),
+  );
+}
+
 const port = execFileSync(
   "docker",
   ["port", "shiwu-monitor-api-1", "18080/tcp"],
@@ -33,7 +50,7 @@ try {
       : { channel: "chrome" },
   );
   const page = await browser.newPage({ viewport: { width: 390, height: 860 } });
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(model ? 18000 : 10000);
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.goto("http://127.0.0.1:5177/");
@@ -56,6 +73,7 @@ try {
     .click();
   const task = await (await created).json();
   assert.equal(task.order.id, order.id);
+  const baseline = model ? await counters(page.request) : null;
   const path = "/v2/agent/runs/" + task.id;
   const stats = { steps: 0, approvals: 0, details: 0 };
   let failDetail = false;
@@ -91,6 +109,7 @@ try {
   await click("重新核对结果");
   await click("运行到审批");
   await page.getByText(/已回读检查点 1 · 可继续/).waitFor();
+  if (model) await page.locator(".run-panel .model-usage").first().waitFor();
   await page.waitForTimeout(900);
   assert.equal(stats.steps, 2);
   await click("继续运行");
@@ -106,10 +125,48 @@ try {
   await page.getByText(/已重新核对检查点 4/).waitFor();
   const done = page.locator(".run-panel .agent-mode").getByText("已执行");
   await done.waitFor();
+  const snapshot = await (await detail).json();
   await page.reload();
   await done.waitFor();
   assert.deepEqual(stats, { steps: 4, approvals: 1, details: 5 });
 
+  if (model) {
+    const { steps } = snapshot;
+    const calls = steps.filter((s) => s.inference);
+    assert(calls.length >= 1 && calls.every((s) => s.source === "本机 Qwen"));
+    let ms = 0,
+      input = 0,
+      output = 0;
+    for (const { inference: m } of calls) {
+      ms += m.duration_ms;
+      input += m.usage.input;
+      output += m.usage.output;
+    }
+    // 刷新后仍应展示同一份计量。规则和买家审批都不能增加模型请求数。
+    assert.deepEqual(
+      await page.locator(".run-panel .usage-summary b").allTextContents(),
+      [calls.length + " 次", ms + " ms", input + output + " Token"],
+    );
+    const expected = {
+      calls: baseline.calls + calls.length,
+      ok: baseline.ok + calls.length,
+      input: baseline.input + input,
+      output: baseline.output + output,
+    };
+    let actual;
+    for (let i = 0; i < 20; i++) {
+      actual = await counters(page.request);
+      if (actual.calls >= expected.calls) break;
+      await page.waitForTimeout(400);
+    }
+    assert.deepEqual(actual, expected);
+    console.log("页面、持久化检查点与 Prometheus 增量一致", {
+      calls: calls.length,
+      ms,
+      input,
+      output,
+    });
+  }
   // 只检查固定的跨度名。批量导出有延迟，轮询时不再调用订单服务。
   const trace = (await detail).headers()["x-trace-id"];
   assert.match(trace, /^[a-f0-9]{32}$/);

@@ -121,6 +121,7 @@ func Run(ctx context.Context, args []string) error {
 	shopService := &checkout.Service{Repository: shop}
 	if timings != nil {
 		shopService.OnAttempt = timings.Checkout
+		shopService.OnPlan = timings.AgentPlan
 	}
 	var guard monitor.Breaker
 	if os.Getenv("SHOP_FLASH") == "1" {
@@ -145,6 +146,8 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
 		shopService.Plan = ollama.Plan
+	} else if os.Getenv("SHOP_LOCAL_MODEL") == "lab" {
+		shopService.Plan = ollama.LabPlan
 	}
 	// 监控默认关闭。Compose 只在其内部网络中开放指标端口。
 	var middleware []gin.HandlerFunc

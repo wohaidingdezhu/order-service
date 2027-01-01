@@ -247,6 +247,35 @@ try {
     // 演示账号 Bob 没有历史订单，直接从新任务验证两次刷新、拒绝越权与审批。
     await page.goto(base + "#agent");
     await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
+    // 回放必须独立于浏览器订单。切换三个样本不能推进刚创建的任务。
+    const replay = page.getByText("查看 Qwen 实测回放", { exact: true });
+    await replay.click();
+    const samples = JSON.parse(await readFile("src/agent-sample.json", "utf8"));
+    const shots = page.locator(".replay-track button");
+    assert.equal(await shots.count(), 3);
+    for (const [i, s] of samples.entries()) {
+      await shots.nth(i).click();
+      assert.equal(
+        await page.locator(".replay-detail code").textContent(),
+        s.tool,
+      );
+      assert.equal(await page.locator(".replay-options .chosen").count(), 1);
+      if (s.inference) {
+        const { usage, duration_ms } = s.inference;
+        await page
+          .getByText(
+            `请求 ${duration_ms} ms · 输入 ${usage.input} / 输出 ${usage.output} Token`,
+            { exact: true },
+          )
+          .waitFor();
+      } else await page.getByText(/只剩一个可用工具/).waitFor();
+      await fits();
+    }
+    await replay.click();
+    assert.equal(
+      await page.locator(".run-panel li, .run-panel .usage-summary").count(),
+      0,
+    );
     const drop = page.getByLabel("模拟下次响应丢失", { exact: true });
     await drop.check();
     await click("运行到审批");

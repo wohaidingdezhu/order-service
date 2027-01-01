@@ -18,11 +18,30 @@ type Run struct {
 	Updated time.Time     `json:"updated_at"`
 }
 
+// ToolChoice 只接受工具名称和模型返回的计量数据。工具参数、审批权限都由业务层决定。
+type ToolChoice struct {
+	Tool  string
+	Usage *TokenUsage
+}
+
+type TokenUsage struct {
+	Input  int `json:"input"`
+	Output int `json:"output"`
+}
+
+// Inference 只记录实际发起的推理。旧检查点、纯规则和模型忙时该字段为空。
+// Usage 为空代表供应端没有完整报告用量，不能当成零消耗。
+type Inference struct {
+	DurationMS int64       `json:"duration_ms"`
+	Usage      *TokenUsage `json:"usage,omitempty"`
+}
+
 type Observation struct {
-	Options []string `json:"options,omitempty"`
-	Tool    string   `json:"tool"`
-	Source  string   `json:"source"`
-	Result  string   `json:"result"`
+	Inference *Inference `json:"inference,omitempty"`
+	Options   []string   `json:"options,omitempty"`
+	Tool      string     `json:"tool"`
+	Source    string     `json:"source"`
+	Result    string     `json:"result"`
 }
 
 // Action 只能从发起任务时的订单状态推导，模型和审批请求均不能指定。

@@ -29,10 +29,12 @@ def verify():
     if get(13000, "/api/datasources/uid/shiwu-prom/health")["status"] != "OK":
         raise RuntimeError("Grafana 无法访问 Prometheus")
     panels = get(13000, "/api/dashboards/uid/shiwu-orders")["dashboard"]["panels"]
-    if len(panels) != 20:
+    if len(panels) != 24:
         raise RuntimeError("监控面板没有完整加载")
     # 合法 PromQL 即便拼错指标名也可能返回空集。主动检查空闲服务应当存在的样本。
-    for metric in ['shiwu_checkout_stage_seconds_count{stage="admission",result="busy"}',
+    for metric in ['shiwu_agent_plans_total{result="ok"}', 'shiwu_agent_model_seconds_count',
+                   'shiwu_agent_tokens_total{direction="input"}', 'shiwu_agent_tokens_total{direction="output"}',
+                   'shiwu_checkout_stage_seconds_count{stage="admission",result="busy"}',
                    'shiwu_checkout_stage_seconds_count{stage="repository",result="ok"}',
                    "go_sched_latencies_seconds_count", "go_memstats_heap_alloc_bytes",
                    "go_gc_duration_seconds_count", 'shiwu_db_duration_seconds_count{operation="acquire"}',
@@ -43,7 +45,7 @@ def verify():
     for panel in panels:
         for target in panel["targets"]:
             query(target["expr"])
-    print("采集目标和数据源正常，20 个面板的查询可执行，4 条规则正常计算。")
+    print("采集目标和数据源正常，24 个面板的查询可执行，4 条规则正常计算。")
 
 
 if __name__ == "__main__":

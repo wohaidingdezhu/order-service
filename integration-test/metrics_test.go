@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/entity"
 	"order-service/internal/infrastructure/monitor"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/agent"
 	"order-service/internal/usecase/checkout"
 	"order-service/internal/usecase/order"
 )
@@ -23,7 +25,10 @@ func TestMonitorIsolation(t *testing.T) {
 	timings := monitor.NewTimings()
 	l := setupWithTracer(t, timings)
 	store := shopdb.Store{DB: l.db, OnSettled: timings.Settled}
-	shop := &checkout.Service{Repository: store, OnAttempt: timings.Checkout}
+	shop := &checkout.Service{Repository: store, OnAttempt: timings.Checkout, OnPlan: timings.AgentPlan,
+		Plan: func(context.Context, string, []string, []string) (entity.ToolChoice, error) {
+			return entity.ToolChoice{Tool: "count_items", Usage: &entity.TokenUsage{Input: 109, Output: 11}}, nil
+		}}
 	m := monitor.New(l.db, shop, sampleBreaker{})
 	m.RegisterTimings(timings)
 	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, m.Middleware)
@@ -63,7 +68,21 @@ func TestMonitorIsolation(t *testing.T) {
 	if _, err := l.db.Exec(ctx, "SELECT pg_sleep(0.06)"); err != nil {
 		t.Fatal(err)
 	}
+	readRun(t, l.runRequest("a", "", `{"order_id":1}`))
+	for i := range 3 {
+		l.advance(t, 1, "step", i)
+	}
+	// 先清点商品，后两步只有一个候选，三步中只应有一笔真实调用耗时。
+	check(read(), `shiwu_agent_plans_total{result="ok"} 1`, "shiwu_agent_model_seconds_count 1",
+		`shiwu_agent_tokens_total{direction="input"} 109`, `shiwu_agent_tokens_total{direction="output"} 11`)
+	timings.AgentPlan(agent.PlanSample{Result: "busy"})
+	timings.AgentPlan(agent.PlanSample{Result: "private-result"})
+	timings.AgentPlan(agent.PlanSample{Result: "fallback", Usage: &entity.TokenUsage{Input: 7, Output: 3}})
+	timings.AgentPlan(agent.PlanSample{Result: "canceled"})
 	body := read()
+	check(body, `shiwu_agent_plans_total{result="busy"} 1`, `shiwu_agent_plans_total{result="fallback"} 1`,
+		`shiwu_agent_plans_total{result="canceled"} 1`, "shiwu_agent_model_seconds_count 3",
+		`shiwu_agent_tokens_total{direction="input"} 116`, `shiwu_agent_tokens_total{direction="output"} 14`)
 	check(body,
 		`shiwu_checkout_stage_seconds_count{result="ok",stage="admission"} 2`,
 		`shiwu_checkout_stage_seconds_count{result="ok",stage="repository"} 1`,
@@ -76,7 +95,7 @@ func TestMonitorIsolation(t *testing.T) {
 		`shiwu_db_duration_seconds_count{operation="other",result="error"}`,
 		`shiwu_flash_settlement_seconds_count{phase="ordered"} 0`)
 	check(body, `shiwu_http_requests_total{code="404",method="POST",route="/v2/orders/:id/cancel"} 1`, `route="unmatched"`, "shiwu_flash_queued 1", "shiwu_flash_sample_ok 1", "shiwu_flash_breaker_open 1", "shiwu_flash_short_circuits_total 7", "shiwu_db_limit 12", "shiwu_http_inflight 0", "shiwu_http_duration_seconds_bucket")
-	for _, secret := range []string{"93838383", "private-user", "private-key", "private-sql", "division by zero", "private-query", "private-id", l.access["a"]} {
+	for _, secret := range []string{"private-result", "93838383", "private-user", "private-key", "private-sql", "division by zero", "private-query", "private-id", l.access["a"]} {
 		if strings.Contains(body, secret) {
 			t.Fatal("指标含动态标识或凭证")
 		}
