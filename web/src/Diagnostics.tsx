@@ -1,3 +1,4 @@
+import longRun from "./sustained.json";
 import { useReducer, useState } from "react";
 import data from "./soak.json";
 import { medianOf, initialBreaker, transition } from "./diagnostics.mjs";
@@ -30,6 +31,15 @@ export function Diagnostics() {
   const [breaker, send] = useReducer(transition, initialBreaker);
   const [field, label, unit] = metrics[metric];
   const [phase, title, note] = stages[stage];
+  const sample = longRun.find((r) => r.phase === phase)!;
+  const fields = [
+    ["建单 P95", sample.p95.toFixed(2) + " ms"],
+    ["平均借出连接", sample.connections.toFixed(2) + " / 12"],
+    ["空池累计等待", sample.poolWaitMS.toFixed(2) + " ms"],
+    ["下单后已取消", sample.orders + " 笔"],
+    ["阶段末堆内存", sample.heapMiB + " MiB"],
+    ["阶段内 GC", sample.gc + " 次"],
+  ];
   const read = (variant: string, key: string) =>
     medianOf(data, variant, phase, key);
   const values = [read("before", field), read("after", field)];
@@ -37,6 +47,7 @@ export function Diagnostics() {
     <section className="learn waves diagnostics">
       <div className="row">
         <a href="#concurrency">← 高并发实验室</a>
+        <a href="#go-core">Go 核心实训</a>
         <a href="#flash">咖啡杯秒杀 →</a>
       </div>
       <h1>订单性能诊断</h1>
@@ -51,12 +62,47 @@ export function Diagnostics() {
           </button>
         ))}
       </div>
-      <article className="wave-board">
+      <article className="wave-board" aria-live="polite">
         <div className="row">
-          <h2>{title}</h2>
-          <small>12 并发 · 每阶段 5 秒 · 3 轮中位数</small>
+          <h2>持续压测 · {title}</h2>
+          <small>12 并发 · 每阶段 60 秒 · 单轮实测</small>
         </div>
         <p>{note}</p>
+        <div className="soak-facts">
+          {fields.map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <b>{v}</b>
+            </div>
+          ))}
+        </div>
+        <p>
+          额外持锁 {sample.locks} 次，{sample.emptyAcquires}{" "}
+          次借连接时遇到空池。累计等待是所有成功借出连接的等待时间之和。建单 P95
+          表示约 95% 的建单在该时间内完成。
+        </p>
+        <details>
+          <summary>怎样判断慢在哪里？</summary>
+          <p>
+            基线 P95 为 {longRun[0].p95} ms，增加行锁后为 {longRun[1].p95}{" "}
+            ms，撤掉干扰后为 {longRun[2].p95}{" "}
+            ms。先对比行锁与等连接，再看运行时指标。堆和 GC
+            包含同进程中的压测客户端，单次快照无法判断内存泄漏。
+          </p>
+          <p>
+            本机复测用 <code>make soak SOAK_SECONDS=60</code>。另用{" "}
+            <code>make observe</code>{" "}
+            启动临时监控服务，查看连接获取、SQL、调度和异步结算。两套实验独立运行。
+          </p>
+          <a href="#go-core?topic=scheduler">读懂 GMP 调度 →</a>
+        </details>
+      </article>
+      <article className="wave-bench">
+        <div className="row">
+          <h2>发送方式对照 · {title}</h2>
+          <small>12 并发 · 每阶段 5 秒 · 3 轮中位数</small>
+        </div>
+
         <div className="wave-switch">
           {metrics.map(([id, name], i) => (
             <button

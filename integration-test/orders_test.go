@@ -34,6 +34,11 @@ type lab struct {
 
 func setup(t *testing.T) lab {
 	t.Helper()
+	return setupWithTracer(t, nil)
+}
+
+func setupWithTracer(t *testing.T, tracer pgx.QueryTracer) lab {
+	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("需要真实数据库，请运行 make integration")
@@ -48,6 +53,7 @@ func setup(t *testing.T) lab {
 	schema := pgx.Identifier{name}.Sanitize()
 	cfg.ConnConfig.RuntimeParams["search_path"] = name
 	cfg.MaxConns = 12
+	cfg.ConnConfig.Tracer = tracer
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

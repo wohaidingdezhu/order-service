@@ -38,6 +38,13 @@ func Run(ctx context.Context, args []string) error {
 	if err != nil {
 		return errors.New("DATABASE_URL 格式错误")
 	}
+	// pgx 在创建连接池时识别追踪接口。监控关闭时不安装钩子，日常请求不做额外计时。
+	metricsAddr := os.Getenv("METRICS_ADDR")
+	var timings *monitor.Timings
+	if metricsAddr != "" && len(args) == 0 {
+		timings = monitor.NewTimings()
+		cfg.ConnConfig.Tracer = timings
+	}
 	cfg.MaxConns = 12
 	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -87,7 +94,13 @@ func Run(ctx context.Context, args []string) error {
 		orders = cache
 		shop.Invalidate = cache.Invalidate
 	}
+	// Schedule 和消息消费者共享仓储。所有字段都在启动第一个 goroutine 前装配完成。
+	if timings != nil {
+		shop.OnSettled = timings.Settled
+	}
 	service := order.New(orders)
+	// 请求的 Context 会随客户端断开而取消，后台工作要跟随整个服务的生命周期。
+	// defer 后注册先执行，所以先发出取消信号、等协程退出，最后才执行 db.Close。
 	worker, stop := context.WithCancel(ctx)
 	finished := make(chan struct{})
 	go func() { defer close(finished); shop.Schedule(worker) }()
@@ -132,8 +145,9 @@ func Run(ctx context.Context, args []string) error {
 	}
 	// 监控默认关闭。Compose 只在其内部网络中开放指标端口。
 	var middleware []gin.HandlerFunc
-	if metricsAddr := os.Getenv("METRICS_ADDR"); metricsAddr != "" {
+	if timings != nil {
 		metrics := monitor.New(db, shopService, guard)
+		metrics.RegisterTimings(timings)
 		middleware = append(middleware, metrics.Middleware)
 		listener, err := net.Listen("tcp", metricsAddr)
 		if err != nil {
@@ -160,6 +174,7 @@ func serve(ctx context.Context, srv *http.Server) error {
 	if err != nil {
 		return err
 	}
+	// 缓冲容量为 1。若 select 先选中取消分支，Serve 仍能发出唯一的退出结果并结束。
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
 	slog.Info("订单服务启动", "addr", listener.Addr().String())

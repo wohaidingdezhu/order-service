@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	v1 "order-service/internal/controller/restapi/v1"
@@ -19,10 +20,12 @@ type sampleBreaker struct{}
 func (sampleBreaker) BreakerStats() (bool, uint64) { return true, 7 }
 
 func TestMonitorIsolation(t *testing.T) {
-	l := setup(t)
-	store := shopdb.Store{DB: l.db}
+	timings := monitor.NewTimings()
+	l := setupWithTracer(t, timings)
+	store := shopdb.Store{DB: l.db, OnSettled: timings.Settled}
 	shop := &checkout.Service{Repository: store}
 	m := monitor.New(l.db, shop, sampleBreaker{})
+	m.RegisterTimings(timings)
 	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, m.Middleware)
 	l.login(t)
 	expect(t, l.checkout("a", "", "private-key", basket), 201)
@@ -52,9 +55,22 @@ func TestMonitorIsolation(t *testing.T) {
 			}
 		}
 	}
+	// 故意触发一次失败查询，确保数据库错误详情和语句中的内容不会泄漏到指标。
+	if _, err := l.db.Exec(ctx, "SELECT 'private-sql', 1/0"); err == nil {
+		t.Fatal("预期数据库返回错误")
+	}
+	if _, err := l.db.Exec(ctx, "SELECT pg_sleep(0.06)"); err != nil {
+		t.Fatal(err)
+	}
 	body := read()
+	check(body, "go_sched_latencies_seconds_count", "go_memstats_heap_alloc_bytes", "go_gc_duration_seconds_count",
+		`shiwu_db_duration_seconds_count{operation="acquire",result="ok"}`,
+		`shiwu_db_duration_seconds_count{operation="select",result="ok"}`,
+		`shiwu_db_duration_seconds_count{operation="batch",result="ok"}`,
+		`shiwu_db_duration_seconds_count{operation="other",result="error"}`,
+		`shiwu_flash_settlement_seconds_count{phase="ordered"} 0`)
 	check(body, `shiwu_http_requests_total{code="404",method="POST",route="/v2/orders/:id/cancel"} 1`, `route="unmatched"`, "shiwu_flash_queued 1", "shiwu_flash_sample_ok 1", "shiwu_flash_breaker_open 1", "shiwu_flash_short_circuits_total 7", "shiwu_db_limit 12", "shiwu_http_inflight 0", "shiwu_http_duration_seconds_bucket")
-	for _, secret := range []string{"93838383", "private-user", "private-key", "private-query", "private-id", l.access["a"]} {
+	for _, secret := range []string{"93838383", "private-user", "private-key", "private-sql", "division by zero", "private-query", "private-id", l.access["a"]} {
 		if strings.Contains(body, secret) {
 			t.Fatal("指标含动态标识或凭证")
 		}
@@ -68,9 +84,16 @@ func TestMonitorIsolation(t *testing.T) {
 	}
 	m.Sample(ctx, l.db)
 	check(read(), "shiwu_flash_sample_ok 1", "shiwu_flash_queued 0", "shiwu_flash_unsettled 1")
-	if err := store.SettleFlash(ctx, claim.ID); err != nil {
-		t.Fatal(err)
+	// 模拟多个消费者同时重投。UPDATE 条件要保证只记录一次首次结算。
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if err := store.SettleFlash(ctx, claim.ID); err != nil {
+				t.Error(err)
+			}
+		})
 	}
+	wg.Wait()
 	m.Sample(ctx, l.db)
-	check(read(), "shiwu_flash_unsettled 0", "shiwu_flash_oldest_seconds 0")
+	check(read(), "shiwu_flash_unsettled 0", "shiwu_flash_oldest_seconds 0", `shiwu_flash_settlement_seconds_count{phase="ordered"} 1`)
 }

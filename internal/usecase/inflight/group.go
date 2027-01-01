@@ -16,6 +16,7 @@ type call[V any] struct {
 	err   error
 }
 
+// comparable 约束保证 K 可以当 map 键。V 可以是订单等不可比较的值，调用方只读共享结果。
 type Group[K comparable, V any] struct {
 	mu      sync.Mutex
 	running map[K]*call[V]
@@ -31,11 +32,14 @@ func (g *Group[K, V]) Do(ctx context.Context, key K, fn func() (V, error)) (V, b
 		}
 		g.mu.Lock()
 		if c := g.running[key]; c != nil {
+			// 互斥锁保护的是在途表。等待网络或数据库时释放锁，让其他键能继续工作。
 			g.mu.Unlock()
 			select {
 			case <-ctx.Done():
 				return zero, false, ctx.Err()
 			case <-c.done:
+				// 读到关闭信号就能看到执行者在 close 之前写入的结果。
+				// errors.Is 会沿包装链查找原因，适用于 fmt.Errorf 用 %w 附加上下文的错误。
 				if errors.Is(c.err, context.Canceled) || errors.Is(c.err, context.DeadlineExceeded) {
 					continue
 				}

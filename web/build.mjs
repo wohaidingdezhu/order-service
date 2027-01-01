@@ -1,3 +1,4 @@
+import { readExamples } from "./examples.mjs";
 import { build } from "esbuild";
 import { mkdir, writeFile, readdir, unlink } from "node:fs/promises";
 const local = process.argv.includes("--local");
@@ -15,7 +16,10 @@ const { metafile } = await build({
   entryNames: "[name]-[hash]",
   jsx: "automatic",
   target: "es2022",
-  define: { __LOCAL__: JSON.stringify(local) },
+  define: {
+    __GO_EXAMPLES__: JSON.stringify(await readExamples()),
+    __LOCAL__: JSON.stringify(local),
+  },
 });
 const asset = (ext) =>
   "./" +

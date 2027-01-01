@@ -494,6 +494,350 @@
           }
         }
       ]
+    },
+    {
+      "id": 11,
+      "title": "连接池 · 成功获取连接 P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shiwu_db_duration_seconds_bucket{operation=\"acquire\",result=\"ok\"}[1m])))",
+          "legendFormat": "借连接",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "数据库 · 成功语句与批次 P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, operation) (rate(shiwu_db_duration_seconds_bucket{operation!=\"acquire\",result=\"ok\"}[1m])))",
+          "legendFormat": "{{operation}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "数据库 · 超过 50 ms 的语句与批次 / 秒",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (operation) (rate(shiwu_db_duration_seconds_count{operation!=\"acquire\"}[1m])) - sum by (operation) (rate(shiwu_db_duration_seconds_bucket{operation!=\"acquire\",le=\"0.05\"}[1m]))",
+          "legendFormat": "{{operation}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "秒杀 · 申请至首次结算 P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(shiwu_flash_settlement_seconds_bucket[5m])))",
+          "legendFormat": "含重试等待",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Go · 堆已分配字节",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "go_memstats_heap_alloc_bytes",
+          "legendFormat": "当前分配",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Go · 每秒 GC 次数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(go_gc_duration_seconds_count[1m])",
+          "legendFormat": "回收频率",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Go · 可运行协程等待调度 P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(go_sched_latencies_seconds_bucket[1m])))",
+          "legendFormat": "可运行至执行",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "title": "秒杀 · 本进程首次结算累计数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 64,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_flash_settlement_seconds_count",
+          "legendFormat": "{{phase}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
     }
   ]
 }

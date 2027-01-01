@@ -74,6 +74,8 @@ func observe(c *gin.Context) {
 	if c.FullPath() == "/v2/assistant/stream" || c.FullPath() == "/v2/agent/runs/:id/:command" {
 		budget = 15 * time.Second
 	}
+	// 从请求派生子 Context，保留客户端断开信号。提前结束时也调用 cancel，释放计时器资源。
+	// WithContext 返回新的请求副本，下游拿到的 c.Request.Context() 才会带上同一截止时间。
 	ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)

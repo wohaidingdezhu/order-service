@@ -34,6 +34,7 @@ func (a *admission) reserve(items []entity.Line) bool {
 	if a.active >= maxActive {
 		return false
 	}
+	// nil map 可以读，缺失的键返回 int 零值。先只读检查所有 SKU，全部满足后再写。
 	for _, item := range items {
 		if a.bySKU[item.SKU] >= maxPerSKU {
 			return false
@@ -66,6 +67,8 @@ func (a *admission) enter(ctx context.Context, items []entity.Line) error {
 	t := ticket{items: items, ready: make(chan struct{})}
 	elem := a.queue.PushBack(&t)
 	a.mu.Unlock()
+	// 两个通道同时就绪时 select 不保证优先处理取消，所以离开 select 后还要检查 ctx.Err()。
+	// 挂起前已释放锁，否则归还名额的人拿不到锁，也就永远无法 close(t.ready)。
 	select {
 	case <-t.ready:
 	case <-ctx.Done():
@@ -102,6 +105,7 @@ func (a *admission) releaseLocked(items []entity.Line) {
 	// 按到达顺序找能立即执行的请求，跳过仍被热销商品挡住的购物车。
 	// 一次归还多个 SKU 可能使多笔订单就绪，只唤醒已获得名额的请求。
 	for e := a.queue.Front(); e != nil && a.active < maxActive; {
+		// Remove 会断开当前节点与链表的联系，必须提前保存下一项。
 		next := e.Next()
 		t := e.Value.(*ticket)
 		if a.reserve(t.items) {

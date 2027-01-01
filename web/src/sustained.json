@@ -1,0 +1,50 @@
+[
+  {
+    "phase": "normal",
+    "orders": 16822,
+    "seconds": 60.04,
+    "rps": 560.37,
+    "p50": 27.37,
+    "p95": 42.07,
+    "p99": 52.56,
+    "waiting": 4.86,
+    "connections": 6.97,
+    "heapMiB": 3.35,
+    "gc": 325,
+    "poolWaitMS": 49.28,
+    "emptyAcquires": 11,
+    "locks": 0
+  },
+  {
+    "phase": "locked",
+    "orders": 9724,
+    "seconds": 60.08,
+    "rps": 323.71,
+    "p50": 30.73,
+    "p95": 108.87,
+    "p99": 118.94,
+    "waiting": 4.79,
+    "connections": 7.55,
+    "heapMiB": 3.15,
+    "gc": 179,
+    "poolWaitMS": 360.54,
+    "emptyAcquires": 66,
+    "locks": 346
+  },
+  {
+    "phase": "recovery",
+    "orders": 16663,
+    "seconds": 60.04,
+    "rps": 555.06,
+    "p50": 27.18,
+    "p95": 41.78,
+    "p99": 51.54,
+    "waiting": 4.7,
+    "connections": 7.16,
+    "heapMiB": 4.17,
+    "gc": 309,
+    "poolWaitMS": 0,
+    "emptyAcquires": 0,
+    "locks": 0
+  }
+]

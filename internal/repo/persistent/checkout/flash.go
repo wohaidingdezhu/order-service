@@ -106,6 +106,18 @@ func (s Store) FinishFlash(ctx context.Context, key string) (entity.FlashClaim, 
 }
 
 func (s Store) SettleFlash(ctx context.Context, key string) error {
-	_, err := s.DB.Exec(ctx, "UPDATE flash_claims SET settled_at=now() WHERE id=$1 AND phase<>'queued' AND settled_at IS NULL", key)
+	// 用数据库时钟计算从申请到落账的耗时，覆盖消息等待、建单和 Redis 结算。
+	// 两次投递并发到达时，只有真正把 NULL 改成时间的那次 UPDATE 会返回行。
+	var phase string
+	var seconds float64
+	err := s.DB.QueryRow(ctx, `UPDATE flash_claims SET settled_at=clock_timestamp()
+        WHERE id=$1 AND phase<>'queued' AND settled_at IS NULL
+        RETURNING phase, greatest(0,extract(epoch FROM settled_at-created_at))::float8`, key).Scan(&phase, &seconds)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err == nil && s.OnSettled != nil {
+		s.OnSettled(phase, seconds)
+	}
 	return err
 }

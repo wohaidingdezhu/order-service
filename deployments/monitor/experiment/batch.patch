@@ -2,10 +2,10 @@
 +++ b/internal/repo/persistent/checkout/checkout.go
 @@ -11,0 +12 @@
 +	"github.com/jackc/pgx/v5/pgconn"
-@@ -166,0 +168,2 @@
+@@ -168,0 +170,2 @@
 +	// 等待网络往返时行锁仍然被占用。把库存、流水和事件一次发送，保留原有执行次序。
 +	var batch pgx.Batch
-@@ -174,14 +177,12 @@
+@@ -176,14 +179,12 @@
 -			tag, err := tx.Exec(ctx, "UPDATE products SET stock=stock+$1 WHERE sku=$2 AND stock+$1>=0", delta, line.SKU)
 -			if err != nil {
 -				return err

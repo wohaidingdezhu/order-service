@@ -12,7 +12,7 @@
 
 | 方向 | 当前能做的实验 | 接着补什么、如何验收 |
 | --- | --- | --- |
-| Go 与并发 | 对照 [下单测试](../integration-test/checkout_test.go) 和 [并发屏障](../integration-test/orders_test.go)，运行 make stress | 先学接口、Context、goroutine、channel、Mutex、WaitGroup，再研究 GMP、GC 和内存逃逸。给并发请求设置上限，验证取消后能退出 |
+| Go 与并发 | 先做 [Go 核心实训](go-core.md)，再对照 [下单测试](../integration-test/checkout_test.go) 和 [并发屏障](../integration-test/orders_test.go)，运行 make stress | 先学接口、Context、goroutine、channel、Mutex、WaitGroup，再研究 GMP、GC 和内存逃逸。给并发请求设置上限，验证取消后能退出 |
 | Gin 和接口 | 从 [鉴权与错误码](../internal/controller/restapi/v1/router.go) 走到 [多商品入口](../internal/controller/restapi/v2/router.go)，对照两个版本 | 给 OpenAPI 契约补错误样例，用测试覆盖未知字段、无令牌、跨用户操作 |
 | 数据库 | 运行 make integration 验证库存不足整单回滚、幂等、超时关闭和订单行锁 | 对比 PostgreSQL 和 MySQL 的 MVCC、隔离级别、死锁与索引策略。对百万行模拟数据记录执行计划、扫描行数、连接池排队时间。比较深页 OFFSET 与游标翻页 |
 | Redis | 运行 [make cache-test](cache.md) 验证 Cache Aside、32 次并发冷读、慢查询和 Redis 故障时的下单与取消 | 增加按商品编号查询，验证空结果缓存、热点过期和多实例回源。分布式锁另做练习 |
@@ -32,7 +32,7 @@
 
 ## 后续 · P1 与 P2
 
-1. 先完成[持续压测、pprof 与 Grafana 练习](monitoring.md)，记录延迟分位数、积压和连接等待。后续用 Benchmark、慢 SQL 和 OpenTelemetry 对照定位原因。
+1. 先完成[持续压测、pprof 与 Grafana 练习](monitoring.md)，记录延迟分位数、积压和连接等待。运行 make go-bench 和 make go-trace，对照慢语句与调度等待。后续补充 OpenTelemetry 跨服务追踪。
 2. 在同一模块化单体上练限流、熔断、降级、超时和有界重试。通过故障实验理解分布式 ID、CAP、分布式事务和最终一致性。
 3. 用 Linux、Nginx、HTTPS 和 Docker 配置环境，做一次数据备份与恢复。确有独立部署需求后再拆网关、服务发现、gRPC 和 Protobuf。Kubernetes、Helm 和自动扩缩容留到 P2。
 4. 穿插基础练习。用一次 HTTP 请求解释 DNS、TCP、UDP、TLS 和连接复用；用数据库连接解释进程、线程、协程、内存、文件描述符与系统调用。用商品搜索、订单分页和待处理任务练数组、链表、哈希表、树、堆、队列、排序、二分、滑动窗口、递归和复杂度。每次通过 Git diff、代码审查、调试和重构复盘工厂、策略、适配器、观察者与依赖注入。

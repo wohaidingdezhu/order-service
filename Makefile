@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo "make go-lab  核心示例与并发测试    make go-bench  对比内存分配"
 	@echo 'make observe  启动隔离监控环境    make observe-down  停止实验'
 	@echo 'make soak  三阶段持续压测    make profile  采集 CPU 样本'
 	@echo 'make dev-flash  运行秒杀 API、Redis 和 RabbitMQ 消费者    make flash-test  验证断点补偿'
@@ -216,3 +217,18 @@ run-compare:
 .PHONY: observe-check
 observe-check:
 	python3 scripts/check-monitor.py
+
+# 不要求数据库。先对照输出，再看真实的请求合并、排队取消与输入所有权测试。
+.PHONY: go-lab go-bench
+go-lab:
+	go test -count=1 -race -v ./internal/golab ./internal/usecase/inflight ./internal/usecase/checkout
+go-bench:
+	go test -run '^$$' -bench 'Benchmark(Snapshot|Place)' -benchmem -count=3 ./internal/golab ./internal/usecase/checkout
+
+# 仅采集进程内测试。调度样本留在 bin 目录，不向 HTTP 开放调试入口。
+.PHONY: go-trace
+go-trace:
+	@mkdir -p bin
+	go test -count=50 -run '^TestSharedBasket$$' -trace="$(CURDIR)/bin/checkout.trace" ./internal/usecase/checkout
+	go tool trace -pprof=sched bin/checkout.trace > bin/scheduler.pprof
+	go tool pprof -top -nodecount=8 bin/scheduler.pprof

@@ -137,6 +137,9 @@ export function Learn({ user }: { user: string }) {
     <section className="learn">
       <div className="row">
         <h1>从变量到一笔订单</h1>
+        <a className="desk-link" href="#go-core">
+          Go 核心实训
+        </a>
         <a className="desk-link" href="#flash">
           咖啡杯秒杀
         </a>

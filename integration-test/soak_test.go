@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,16 +31,20 @@ import (
 const workers = 12
 
 type reading struct {
-	Phase       string  `json:"phase"`
-	Orders      int     `json:"orders"`
-	Seconds     float64 `json:"seconds"`
-	RPS         float64 `json:"rps"`
-	P50         float64 `json:"p50"`
-	P95         float64 `json:"p95"`
-	P99         float64 `json:"p99"`
-	Waiting     float64 `json:"waiting"`
-	Connections float64 `json:"connections"`
-	Locks       int     `json:"locks"`
+	Phase         string  `json:"phase"`
+	Orders        int     `json:"orders"`
+	Seconds       float64 `json:"seconds"`
+	RPS           float64 `json:"rps"`
+	P50           float64 `json:"p50"`
+	P95           float64 `json:"p95"`
+	P99           float64 `json:"p99"`
+	Waiting       float64 `json:"waiting"`
+	Connections   float64 `json:"connections"`
+	HeapMiB       float64 `json:"heapMiB"`
+	GC            uint32  `json:"gc"`
+	PoolWaitMS    float64 `json:"poolWaitMS"`
+	EmptyAcquires int64   `json:"emptyAcquires"`
+	Locks         int     `json:"locks"`
 }
 
 func rounded(x float64) float64 { return math.Round(100*x) / 100 }
@@ -92,7 +97,13 @@ func TestSustainedCheckout(t *testing.T) {
 
 func runStage(t *testing.T, l lab, shop *checkout.Service, client *http.Client, base, phase string, d time.Duration) reading {
 	t.Helper()
+	// 只在阶段边界读取运行时统计，避免在请求热路径里频繁暂停所有协程。
+	// 这里统计整个测试进程，包含本机 HTTP 客户端、服务端和采样器。
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	pool := l.db.Stat()
 	var wg, background sync.WaitGroup
+	// 每个执行者独占一个切片下标，主协程在 Wait 后才读取，无需在 append 周围加锁。
 	samples := make([][]time.Duration, workers)
 	var n, waiting, used, locks int
 	stop := make(chan struct{})
@@ -163,10 +174,13 @@ func runStage(t *testing.T, l lab, shop *checkout.Service, client *http.Client, 
 			}
 		}()
 	}
+	// 先等所有买家把最后一笔订单取消，再关闭广播通道。close 只能由一个所有者调用。
 	wg.Wait()
 	elapsed := time.Since(start).Seconds()
 	close(stop)
 	background.Wait()
+	latest := l.db.Stat()
+	runtime.ReadMemStats(&after)
 	if t.Failed() || n == 0 || phase == "locked" && locks == 0 {
 		t.Fatal("本轮数据不完整")
 	}
@@ -176,7 +190,15 @@ func runStage(t *testing.T, l lab, shop *checkout.Service, client *http.Client, 
 		t.Fatal("没有成功请求")
 	}
 	pct := func(p int) float64 { return rounded(float64(costs[(len(costs)*p+99)/100-1]) / 1e6) }
-	return reading{phase, len(costs), rounded(elapsed), rounded(float64(2*len(costs)) / elapsed), pct(50), pct(95), pct(99), rounded(float64(waiting) / float64(n)), rounded(float64(used) / float64(n)), locks}
+	// 空池等待是所有成功借连接者累计的时长，多人同时等时可能超过墙钟时间。
+	return reading{
+		Phase: phase, Orders: len(costs), Seconds: rounded(elapsed),
+		RPS: rounded(float64(2*len(costs)) / elapsed), P50: pct(50), P95: pct(95), P99: pct(99),
+		Waiting: rounded(float64(waiting) / float64(n)), Connections: rounded(float64(used) / float64(n)), Locks: locks,
+		HeapMiB: rounded(float64(after.HeapAlloc) / (1 << 20)), GC: after.NumGC - before.NumGC,
+		PoolWaitMS:    rounded(float64(latest.EmptyAcquireWaitTime()-pool.EmptyAcquireWaitTime()) / 1e6),
+		EmptyAcquires: latest.EmptyAcquireCount() - pool.EmptyAcquireCount(),
+	}
 }
 
 func sendSoak(ctx context.Context, client *http.Client, base, token, key string, id int64) (int64, error) {

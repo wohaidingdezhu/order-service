@@ -17,6 +17,8 @@ type Store struct {
 	DB *pgxpool.Pool
 	// 由启动层注入，未启用缓存时保持为空。
 	Invalidate func(context.Context)
+	// 只在首次结算后通知观察者，传入终态和用时秒数。
+	OnSettled func(string, float64)
 }
 
 const cols = "id,items,coupon,total_cents,status,created_at,expires_at"

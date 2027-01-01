@@ -1,3 +1,4 @@
+import { GoLab } from "./GoLab";
 import { Diagnostics } from "./Diagnostics";
 import { FlashSale } from "./FlashSale";
 import { ConcurrencyLab } from "./ConcurrencyLab";
@@ -172,6 +173,7 @@ function App({
     name === "support" ||
     name === "assistant" ||
     name === "agent" ||
+    name === "go-core" ||
     name === "diagnostics" ||
     name === "flash" ||
     name === "concurrency"
@@ -240,7 +242,7 @@ function App({
       changeFilter("");
       open("");
       if (
-        /^(merchant|support|assistant|agent|diagnostics|flash|concurrency)(\?|$)/.test(
+        /^(merchant|support|assistant|agent|go-core|diagnostics|flash|concurrency)(\?|$)/.test(
           route,
         )
       )
@@ -384,6 +386,7 @@ function App({
                 className={
                   page === id ||
                   ((page === "concurrency" ||
+                    page === "go-core" ||
                     page === "diagnostics" ||
                     page === "flash") &&
                     id === "learn") ||
@@ -437,6 +440,8 @@ function App({
           <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
+        ) : page === "go-core" ? (
+          <GoLab topic={new URLSearchParams(params).get("topic")} />
         ) : page === "diagnostics" ? (
           <Diagnostics />
         ) : page === "flash" ? (

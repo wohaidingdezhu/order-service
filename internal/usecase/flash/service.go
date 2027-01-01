@@ -58,6 +58,8 @@ func (s *Service) Join(ctx context.Context, actor entity.Actor, round string) (e
 	return c, err
 }
 
+// Consume 可能因消息重投而重复执行。先提交建单事务，再同步 Redis，最后标记结算。
+// 每一步都可从上次结果继续，任一步失败都返回给投递层，不能提前确认消息。
 func (s *Service) Consume(ctx context.Context, key string) error {
 	c, err := s.Store.FinishFlash(ctx, key)
 	if err != nil {

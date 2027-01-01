@@ -4,6 +4,7 @@ package monitor
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -38,7 +39,8 @@ func New(db *pgxpool.Pool, shop Admission, breaker Breaker) *Metrics {
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "shiwu_http_duration_seconds", Help: "API response latency including queuing.", Buckets: []float64{.001, .0025, .005, .01, .02, .05, .1, .2, .5, 1, 2, 4, 8, 16}}, []string{"method", "route"}),
 		inflight: gauge("http_inflight", "Requests currently inside Gin."),
 	}
-	r.MustRegister(m.requests, m.duration, collectors.NewGoCollector())
+	r.MustRegister(m.requests, m.duration, collectors.NewGoCollector(collectors.WithGoCollectorRuntimeMetrics(
+		collectors.GoRuntimeMetricsRule{Matcher: regexp.MustCompile(`^/sched/latencies:seconds$`)})))
 	observe := func(name, help string, read func() float64) {
 		r.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "shiwu_" + name, Help: help}, read))
 	}

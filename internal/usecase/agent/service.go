@@ -102,6 +102,8 @@ func (s *Service) advance(ctx context.Context, actor entity.Actor, id int64, cmd
 // 只在调用规划器期间占用本进程的推理名额，等待数据库时及时让给其他任务。
 func (s *Service) choose(ctx context.Context, r entity.Run, allowed []string) entity.Observation {
 	fallback := entity.Observation{Tool: allowed[0], Source: "规则回退"}
+	// CompareAndSwap 把“检查空闲”和“占用名额”合成一个原子操作。分开 Load 和 Store
+	// 会让两个请求都看到空闲。这个标志只管本实例，跨实例的步骤版本仍由数据库校验。
 	if !s.planning.CompareAndSwap(false, true) {
 		fallback.Source = "模型忙 · 规则回退"
 		return fallback
@@ -115,6 +117,7 @@ func (s *Service) choose(ctx context.Context, r entity.Run, allowed []string) en
 	if r.Has("inspect_order") {
 		status = r.Order.Status
 	}
+	// 给规划器独立副本。即使它改动切片，也不会改变稍后用于校验返回值的白名单。
 	choice, err := s.Plan(ctx, status, done, slices.Clone(allowed))
 	if err != nil || !slices.Contains(allowed, choice) {
 		return fallback
