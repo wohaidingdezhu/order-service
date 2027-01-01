@@ -12,8 +12,9 @@ import (
 
 // Timings 同时满足三个接口。编译期检查可防止升级 pgx 后悄悄丢失其中一种采样。
 type Timings struct {
-	db    *prometheus.HistogramVec
-	flash *prometheus.HistogramVec
+	stages *prometheus.HistogramVec
+	db     *prometheus.HistogramVec
+	flash  *prometheus.HistogramVec
 }
 
 var _ pgx.BatchTracer = (*Timings)(nil)
@@ -22,6 +23,7 @@ var _ pgxpool.AcquireTracer = (*Timings)(nil)
 
 func NewTimings() *Timings {
 	t := &Timings{
+		stages: newCheckoutStages(),
 		db: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name: "shiwu_db_duration_seconds", Help: "Client-side pgx pool acquisition or statement / batch latency.",
 			Buckets: []float64{.00001, .0001, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2, 5, 10},
@@ -39,7 +41,7 @@ func NewTimings() *Timings {
 }
 
 func (m *Metrics) RegisterTimings(t *Timings) {
-	m.reg.MustRegister(t.db)
+	m.reg.MustRegister(t.db, t.stages)
 	if m.queued != nil {
 		m.reg.MustRegister(t.flash)
 	}

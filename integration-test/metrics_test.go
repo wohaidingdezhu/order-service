@@ -23,12 +23,13 @@ func TestMonitorIsolation(t *testing.T) {
 	timings := monitor.NewTimings()
 	l := setupWithTracer(t, timings)
 	store := shopdb.Store{DB: l.db, OnSettled: timings.Settled}
-	shop := &checkout.Service{Repository: store}
+	shop := &checkout.Service{Repository: store, OnAttempt: timings.Checkout}
 	m := monitor.New(l.db, shop, sampleBreaker{})
 	m.RegisterTimings(timings)
 	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, m.Middleware)
 	l.login(t)
 	expect(t, l.checkout("a", "", "private-key", basket), 201)
+	expect(t, l.checkout("a", "", "stock-key", `{"items":[{"sku":"GO-MUG","quantity":100}]}`), 409)
 	expect(t, l.checkout("a", "/93838383/cancel", "", ""), 404)
 	expect(t, l.auth("GET", "orders?status=private-query", l.access["a"]), 400)
 	for _, path := range []string{"/metrics", "/debug/pprof/", "/private-id"} {
@@ -63,7 +64,12 @@ func TestMonitorIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := read()
-	check(body, "go_sched_latencies_seconds_count", "go_memstats_heap_alloc_bytes", "go_gc_duration_seconds_count",
+	check(body,
+		`shiwu_checkout_stage_seconds_count{result="ok",stage="admission"} 2`,
+		`shiwu_checkout_stage_seconds_count{result="ok",stage="repository"} 1`,
+		`shiwu_checkout_stage_seconds_count{result="out_of_stock",stage="repository"} 1`,
+		`shiwu_checkout_stage_seconds_count{result="error",stage="repository"} 0`,
+		"go_sched_latencies_seconds_count", "go_memstats_heap_alloc_bytes", "go_gc_duration_seconds_count",
 		`shiwu_db_duration_seconds_count{operation="acquire",result="ok"}`,
 		`shiwu_db_duration_seconds_count{operation="select",result="ok"}`,
 		`shiwu_db_duration_seconds_count{operation="batch",result="ok"}`,

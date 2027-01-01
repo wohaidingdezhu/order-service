@@ -6,7 +6,7 @@
 
 **Go 核心实训**　从[切片与拷贝](https://wohaidingdezhu.github.io/order-service/#go-core?topic=slice)复盘一次并发下单竞态。12 题涵盖值与引用、接口、并发、GMP、GC 和逃逸，配套[中文源码导读与验收练习](docs/go-core.md)。在本机执行 `make go-lab`，不依赖数据库。
 
-**订单性能诊断**　在[交互页面](https://wohaidingdezhu.github.io/order-service/#diagnostics)比较行锁干扰前后、模拟 Redis 熔断和恢复。用 `make observe` 启动独立 Prometheus 和 Grafana 实验，用 `make compare` 复核三轮数据。[监控、持续压测与排障教程](docs/monitoring.md)。
+**订单性能诊断**　在[交互页面](https://wohaidingdezhu.github.io/order-service/#diagnostics)切换 P50、P95、P99，查看同一笔建单的准入和仓储耗时。体验 512 人排队时如何减少多余检查，模拟 Redis 熔断与恢复。用 `make observe` 启动独立 Prometheus 和 Grafana 实验，用 `make compare` 复核三轮数据。[监控、持续压测与排障教程](docs/monitoring.md)。
 
 **咖啡杯秒杀**　在[活动页面](https://wohaidingdezhu.github.io/order-service/#flash)申请名额、刷新、消费消息、重复投递，再到我的订单核对库存与订单。使用 `make dev-flash` 连接真实 Redis、PostgreSQL 和 RabbitMQ。[中文调用链与故障练习](docs/flash.md)。
 
@@ -129,6 +129,7 @@ Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社�
 | make flash-test | 验证跨实例预占、异步建单、重投与补偿 |
 | make observe / observe-check / observe-down | 启动、检查、停止临时监控环境 |
 | make go-lab / go-bench / go-trace | 运行 12 个 Go 示例、并发回归、内存基准与调度追踪 |
+| make queue-bench | 对比 1、64、512 人同商品队列的放行开销 |
 | make soak / profile / compare | 持续压测、采样 CPU、对比两种 SQL 发送方式 |
 | make isolation-test | 用 128 人抢购和 600 请求过载两组场景验证连接池隔离与重试 |
 | make load-test | 运行 5 轮并发实验，默认 128 个请求，可用 WAVE_SIZE=512 调整 |

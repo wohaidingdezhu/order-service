@@ -1,0 +1,101 @@
+[
+  {
+    "breakdown": [
+      {
+        "percentile": 50,
+        "admissionMS": 21.3,
+        "repositoryMS": 9.09
+      },
+      {
+        "percentile": 95,
+        "admissionMS": 14.82,
+        "repositoryMS": 31.2
+      },
+      {
+        "percentile": 99,
+        "admissionMS": 26.53,
+        "repositoryMS": 30.04
+      }
+    ],
+    "phase": "normal",
+    "orders": 15252,
+    "seconds": 60.04,
+    "rps": 508.05,
+    "p50": 30.64,
+    "p95": 46.33,
+    "p99": 56.84,
+    "waiting": 4.94,
+    "connections": 6.88,
+    "heapMiB": 5.25,
+    "gc": 258,
+    "poolWaitMS": 59.52,
+    "emptyAcquires": 11,
+    "locks": 0
+  },
+  {
+    "breakdown": [
+      {
+        "percentile": 50,
+        "admissionMS": 17.47,
+        "repositoryMS": 12.7
+      },
+      {
+        "percentile": 95,
+        "admissionMS": 16.33,
+        "repositoryMS": 91.67
+      },
+      {
+        "percentile": 99,
+        "admissionMS": 91.15,
+        "repositoryMS": 27.43
+      }
+    ],
+    "phase": "locked",
+    "orders": 9818,
+    "seconds": 60.03,
+    "rps": 327.1,
+    "p50": 30.45,
+    "p95": 108.27,
+    "p99": 118.83,
+    "waiting": 4.81,
+    "connections": 7.53,
+    "heapMiB": 4.94,
+    "gc": 168,
+    "poolWaitMS": 229.23,
+    "emptyAcquires": 26,
+    "locks": 344
+  },
+  {
+    "breakdown": [
+      {
+        "percentile": 50,
+        "admissionMS": 14.09,
+        "repositoryMS": 13.17
+      },
+      {
+        "percentile": 95,
+        "admissionMS": 19.65,
+        "repositoryMS": 21.3
+      },
+      {
+        "percentile": 99,
+        "admissionMS": 24.83,
+        "repositoryMS": 25.55
+      }
+    ],
+    "phase": "recovery",
+    "orders": 16734,
+    "seconds": 60.04,
+    "rps": 557.45,
+    "p50": 27.48,
+    "p95": 41.24,
+    "p99": 50.63,
+    "waiting": 4.75,
+    "connections": 7.07,
+    "heapMiB": 6.3,
+    "gc": 271,
+    "poolWaitMS": 0,
+    "emptyAcquires": 0,
+    "locks": 0
+  }
+]

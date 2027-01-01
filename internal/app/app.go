@@ -119,6 +119,9 @@ func Run(ctx context.Context, args []string) error {
 		search = kb.Search
 	}
 	shopService := &checkout.Service{Repository: shop}
+	if timings != nil {
+		shopService.OnAttempt = timings.Checkout
+	}
 	var guard monitor.Breaker
 	if os.Getenv("SHOP_FLASH") == "1" {
 		addr, url := os.Getenv("REDIS_ADDR"), os.Getenv("AMQP_URL")

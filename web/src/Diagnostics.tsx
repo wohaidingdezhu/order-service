@@ -1,4 +1,5 @@
-import longRun from "./sustained.json";
+import longRun from "./paired.json";
+import { AdmissionLab, CheckoutTiming } from "./CheckoutTiming";
 import { useReducer, useState } from "react";
 import data from "./soak.json";
 import { medianOf, initialBreaker, transition } from "./diagnostics.mjs";
@@ -68,6 +69,7 @@ export function Diagnostics() {
           <small>12 并发 · 每阶段 60 秒 · 单轮实测</small>
         </div>
         <p>{note}</p>
+        <CheckoutTiming pairs={sample.breakdown} />
         <div className="soak-facts">
           {fields.map(([k, v]) => (
             <div key={k}>
@@ -97,6 +99,7 @@ export function Diagnostics() {
           <a href="#go-core?topic=scheduler">读懂 GMP 调度 →</a>
         </details>
       </article>
+      <AdmissionLab />
       <article className="wave-bench">
         <div className="row">
           <h2>发送方式对照 · {title}</h2>

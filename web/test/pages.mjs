@@ -151,6 +151,17 @@ try {
     await page.getByText("高并发实验室 →").click();
     await page.getByText(/订单性能诊断 ·/).click();
     await page.getByText("持续压测 · 行锁干扰").waitFor();
+    await click("P99");
+    await page.getByText(/取排在第 99%/).waitFor();
+    await page.getByText("为什么不能把两个 P95 相加？").click();
+    await click("归还一个名额");
+    await page.getByText("还在等 511 人").waitFor();
+    await click("64 人");
+    await page.getByText("还在等 64 人").waitFor();
+    await click("归还一个名额");
+    await page.getByText(/完整扫描检查 64 张票/).waitFor();
+    await click("重置队列");
+    await click("P50");
     await page.getByText("怎样判断慢在哪里？").click();
     await fits();
     await click("建单 P99");

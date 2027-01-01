@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,7 +31,50 @@ import (
 // 每个执行者先创建订单再取消。使用环回 TCP 和独立 schema，不能传入外部压测地址。
 const workers = 12
 
+// 同一请求的时间必须成对保留。两个阶段各自的 P95 可能来自不同请求，不能相加。
+type split struct {
+	Percentile int     `json:"percentile"`
+	Admission  float64 `json:"admissionMS"`
+	Repository float64 `json:"repositoryMS"`
+}
+
+type attemptLog struct {
+	mu    sync.Mutex
+	pairs []checkout.Attempt
+}
+
+func (l *attemptLog) record(a checkout.Attempt) {
+	if a.Err != nil || !a.Admitted {
+		return
+	}
+	l.mu.Lock()
+	l.pairs = append(l.pairs, a)
+	l.mu.Unlock()
+}
+
+// 只在该阶段所有请求返回后汇总，发布三个分位点对应的匿名样本，不保存业务标识。
+func (l *attemptLog) summarize(t *testing.T, n int) []split {
+	t.Helper()
+	l.mu.Lock()
+	pairs := l.pairs
+	l.pairs = nil
+	l.mu.Unlock()
+	if n == 0 || len(pairs) != n {
+		t.Fatalf("执行样本 %d，成功建单 %d", len(pairs), n)
+	}
+	slices.SortFunc(pairs, func(a, b checkout.Attempt) int {
+		return cmp.Compare(a.Admission+a.Repository, b.Admission+b.Repository)
+	})
+	var rows []split
+	for _, p := range []int{50, 95, 99} {
+		a := pairs[(n*p+99)/100-1]
+		rows = append(rows, split{p, rounded(float64(a.Admission) / 1e6), rounded(float64(a.Repository) / 1e6)})
+	}
+	return rows
+}
+
 type reading struct {
+	Breakdown     []split `json:"breakdown"`
 	Phase         string  `json:"phase"`
 	Orders        int     `json:"orders"`
 	Seconds       float64 `json:"seconds"`
@@ -65,7 +109,8 @@ func TestSustainedCheckout(t *testing.T) {
 	if _, err = l.db.Exec(t.Context(), "UPDATE products SET stock=50 WHERE sku='GO-MUG'"); err != nil {
 		t.Fatal(err)
 	}
-	shop := &checkout.Service{Repository: shopdb.Store{DB: l.db}}
+	var attempts attemptLog
+	shop := &checkout.Service{Repository: shopdb.Store{DB: l.db}, OnAttempt: attempts.record}
 	metrics := monitor.New(l.db, shop, nil)
 	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, metrics.Middleware)
 	l.login(t)
@@ -77,6 +122,7 @@ func TestSustainedCheckout(t *testing.T) {
 	total := 0
 	for _, phase := range []string{"normal", "locked", "recovery"} {
 		r := runStage(t, l, shop, client, server.URL, phase, time.Duration(seconds)*time.Second)
+		r.Breakdown = attempts.summarize(t, r.Orders)
 		report = append(report, r)
 		total += r.Orders
 		l.reconcile(t, 10, 50, total*2, total*2)
@@ -234,4 +280,17 @@ func sendSoak(ctx context.Context, client *http.Client, base, token, key string,
 		return 0, fmt.Errorf("订单响应异常 HTTP %d", res.StatusCode)
 	}
 	return o.ID, nil
+}
+
+// 极端反例中，排队最慢和仓储最慢分别落在两笔订单。错误地叠加 P95 会得到 190 ms。
+func TestPairedPercentiles(t *testing.T) {
+	var l attemptLog
+	for _, row := range [][2]time.Duration{{1, 90}, {100, 1}, {3, 4}} {
+		l.record(checkout.Attempt{Admitted: true, Admission: row[0] * time.Millisecond, Repository: row[1] * time.Millisecond})
+	}
+	l.record(checkout.Attempt{Err: context.Canceled})
+	got := l.summarize(t, 3)
+	if !slices.Equal(got, []split{{50, 1, 90}, {95, 100, 1}, {99, 100, 1}}) || len(l.pairs) != 0 {
+		t.Fatalf("分位样本串单或跨阶段残留 %v", got)
+	}
 }

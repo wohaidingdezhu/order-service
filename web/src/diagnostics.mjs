@@ -41,3 +41,12 @@ export function medianOf(rows, variant, phase, metric) {
     .sort((a, b) => a - b);
   return values[Math.floor(values.length / 2)];
 }
+
+// 复制后排序，切换实验时保留每轮原始测量顺序。
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"order-service/internal/entity"
 	"order-service/internal/usecase/agent"
@@ -30,6 +31,13 @@ type placement struct {
 	items              [20]entity.Line
 }
 
+// Attempt 是一次实际执行的建单采样。Admitted 为 false 时没有进入仓储，不能记作一次零耗时查询。
+type Attempt struct {
+	Admission, Repository time.Duration
+	Admitted              bool
+	Err                   error
+}
+
 // Service 内含互斥锁，开始使用后不能复制。各请求通过同一指针共享准入队列和在途表。
 type Service struct {
 	Flash      *flash.Service
@@ -37,6 +45,8 @@ type Service struct {
 	pending    inflight.Group[placement, entity.Checkout]
 	Repository Repository
 	Plan       agent.Planner
+	// 服务启动前注入。并发回调只处理聚合统计，不能阻塞业务请求。
+	OnAttempt func(Attempt)
 }
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -64,16 +74,37 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 	// 让顺序不同但内容相同的重试命中同一条在途记录。
 	copy(id.items[:], b.Items)
 	var created bool
+	var sample Attempt
 	order, leader, err := s.pending.Do(ctx, id, func() (entity.Checkout, error) {
 		// 已合并的重试者共享结果，不重复排队。任何退出路径都归还整单名额。
-		if err := s.gate.enter(ctx, b.Items); err != nil {
+		var start time.Time
+		if s.OnAttempt != nil {
+			start = time.Now()
+		}
+		err := s.gate.enter(ctx, b.Items)
+		if s.OnAttempt != nil {
+			// time.Now 包含单调时钟读数，用同一时间点切开两段，避免时间校准造成偏差。
+			entered := time.Now()
+			sample.Admission = entered.Sub(start)
+			sample.Admitted = err == nil
+			start = entered
+		}
+		if err != nil {
 			return entity.Checkout{}, err
 		}
 		defer s.gate.leave(b.Items)
 		o, fresh, e := s.Repository.Create(ctx, actor.ID, key, b)
+		if s.OnAttempt != nil {
+			sample.Repository = time.Since(start)
+		}
 		created = fresh
 		return o, e
 	})
+	// 此时已经归还名额并释放在途表的锁。跟随者没有执行 enter，不能把它的等待重复计入。
+	if leader && s.OnAttempt != nil {
+		sample.Err = err
+		s.OnAttempt(sample)
+	}
 	// 同一波只有执行插入的请求能得到 201，复用成功结果的重试者得到 200。
 	return order, leader && created, err
 }
