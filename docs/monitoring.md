@@ -4,9 +4,9 @@
 
 ## 先看一次真实请求
 
-1. 在项目根目录运行 `make observe`。需要 Go、Docker Compose 和可用的 18080、13000、19090 端口。若已启动本机订单 API，先停止那个进程。初次运行会拉取镜像并编译 Linux 版 API。
+1. 在项目根目录运行 `make observe`。需要 Go、Docker Compose 和可用的 18080、13000、19090、16686 端口。若已启动本机订单 API，先停止那个进程。初次运行会拉取镜像并编译 Linux 版 API。
 2. 运行 `make observe-check`，使用 Python 3 检查采集、告警规则、数据源和 20 个面板的查询。打开 [Grafana](http://127.0.0.1:13000/d/shiwu-orders) 和 [Prometheus](http://127.0.0.1:19090/alerts)。
-3. 另开终端，进入 web 目录，首次运行 `npm ci`，随后执行 `npm run dev`。在[本机秒杀页](http://127.0.0.1:5177/#flash)提交一笔申请，去「我的订单」取消它。回到 Grafana 看 HTTP 202 和普通订单操作。若没有新流量，速率曲线可能为空。一次操作在相邻采样之间完成时，瞬时队列也可能一直显示 0。
+3. 运行 `make trace-check` 可在隔离商店创建模拟订单并演练审批重放，详见[Jaeger 请求追踪](tracing.md)。另开终端，进入 web 目录，首次运行 `npm ci`，随后执行 `npm run dev`。在[本机秒杀页](http://127.0.0.1:5177/#flash)提交一笔申请，去「我的订单」取消它。回到 Grafana 看 HTTP 202 和普通订单操作。若没有新流量，速率曲线可能为空。一次操作在相邻采样之间完成时，瞬时队列也可能一直显示 0。
 4. 停止前端后执行 `make observe-down`。监控实验使用独立的临时数据库和消息队列，停止后实验数据会丢失，日常开发订单库独立保留。
 
 这个 Compose 环境只用于本机练习。主机通过回环地址访问 API、Grafana 和 Prometheus，Grafana 开启匿名只读。指标端口只供容器网络访问。日常开发服务默认不开启采集。需要单独调试时可用 `METRICS_ADDR=127.0.0.1:19091 make dev-flash` 后访问 [独立指标端口](http://127.0.0.1:19091/metrics)。不要将实验端口或 Grafana 匿名访问暴露到公网。

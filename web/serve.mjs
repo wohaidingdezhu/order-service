@@ -122,6 +122,10 @@ createServer(async (req, res) => {
     const retry = result.headers.get("Retry-After");
     if (retry && (result.status === 503 || result.status === 429))
       res.setHeader("Retry-After", retry);
+    // 仅转发由 Go 生成的固定长度追踪编号。浏览器不接触导出器或采集凭证。
+    const trace = result.headers.get("X-Trace-ID");
+    if (trace && /^[a-f0-9]{32}$/.test(trace))
+      res.setHeader("X-Trace-ID", trace);
     const source = result.headers.get("X-Catalog-Source");
     if (source) res.setHeader("X-Catalog-Source", source);
     send(result.status, await result.text());

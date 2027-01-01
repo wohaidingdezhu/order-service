@@ -6,6 +6,8 @@
 
 **Go 核心实训**　从[切片与拷贝](https://wohaidingdezhu.github.io/order-service/#go-core?topic=slice)复盘一次并发下单竞态。12 题涵盖值与引用、接口、并发、GMP、GC 和逃逸，配套[中文源码导读与验收练习](docs/go-core.md)。在本机执行 `make go-lab`，不依赖数据库。
 
+**请求追踪实验室**　在[交互时间轴](https://wohaidingdezhu.github.io/order-service/#traces)查看真实行锁等待、Agent 只读工具、首次审批与重复审批。运行 `make observe` 后用 `make trace-check` 在临时商店复现。自动推进时支持终止，终止事务提交后会取消同实例正在规划的请求。[OpenTelemetry 与 Jaeger 中文实训](docs/tracing.md)。
+
 **订单性能诊断**　在[交互页面](https://wohaidingdezhu.github.io/order-service/#diagnostics)切换 P50、P95、P99，查看同一笔建单的准入和仓储耗时。体验 512 人排队时如何减少多余检查，模拟 Redis 熔断与恢复。用 `make observe` 启动独立 Prometheus 和 Grafana 实验，用 `make compare` 复核三轮数据。[监控、持续压测与排障教程](docs/monitoring.md)。
 
 **咖啡杯秒杀**　在[活动页面](https://wohaidingdezhu.github.io/order-service/#flash)申请名额、刷新、消费消息、重复投递，再到我的订单核对库存与订单。使用 `make dev-flash` 连接真实 Redis、PostgreSQL 和 RabbitMQ。[中文调用链与故障练习](docs/flash.md)。

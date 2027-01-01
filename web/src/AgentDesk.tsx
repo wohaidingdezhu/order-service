@@ -52,6 +52,8 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
   const [busy, working] = useState("刷新");
   const [error, fail] = useState("");
   const pause = useRef(false);
+  // 终止操作可以抢在慢步骤返回前发出。旧操作只能结束自己的请求，不能覆盖较新的界面状态。
+  const operation = useRef(0);
   const alive = useRef(true);
   const confirm = useRef<HTMLDialogElement>(null);
   const current = runs.find((r) => r.id === selected);
@@ -88,20 +90,21 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         0,
     );
   }
-  async function perform(label: string, fn: () => Promise<void>) {
+  async function perform(label: string, fn: (ticket: number) => Promise<void>) {
+    const ticket = ++operation.current;
     fail("");
     working(label);
     pause.current = false;
     try {
-      await fn();
+      await fn(ticket);
     } catch (e) {
-      if (alive.current)
+      if (alive.current && ticket === operation.current)
         fail(
           (e instanceof Error ? e.message : "请求失败") +
             "。请刷新任务核对最近一次保存的步骤。",
         );
     } finally {
-      if (alive.current) working("");
+      if (alive.current && ticket === operation.current) working("");
     }
   }
   useEffect(() => {
@@ -123,9 +126,10 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
     });
   }
   function run(cmd: string) {
-    if (!current || busy) return;
+    const interrupt = cmd === "stop" && ["auto", "step", "暂停"].includes(busy);
+    if (!current || (busy && !interrupt)) return;
     const first = current;
-    void perform(cmd, async () => {
+    void perform(cmd, async (ticket) => {
       let r = first;
       const auto = cmd === "auto";
       do {
@@ -135,21 +139,28 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
           { version: r.steps.length },
           "",
         );
-        if (!alive.current) return;
+        if (!alive.current || ticket !== operation.current) return;
         save(r);
         if (!auto || r.phase !== "running") break;
         // 给用户一个在两步之间暂停的机会。已在处理的单步允许完成并保存。
         await new Promise((resolve) =>
           setTimeout(resolve, __LOCAL__ ? 350 : 800),
         );
-      } while (!pause.current && alive.current && r.steps.length < 3);
-      if (alive.current && !active(r)) await refresh();
+      } while (
+        !pause.current &&
+        alive.current &&
+        ticket === operation.current &&
+        r.steps.length < 3
+      );
+      if (alive.current && ticket === operation.current && !active(r))
+        await refresh();
     });
   }
   return (
     <section className="learn agent-desk">
       <div className="row">
         <a href="#orders">← 我的订单</a>
+        <a href="#traces">请求追踪实验室</a>
         <a href="#concurrency">高并发实验室</a>
         <a href="#assistant">问订单助手 →</a>
       </div>
@@ -355,12 +366,18 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                         >
                           单步执行
                         </button>
-                        <button disabled={!!busy} onClick={() => run("stop")}>
-                          终止任务
-                        </button>
                       </>
                     )}
+                    <button
+                      disabled={
+                        !!busy && !["auto", "step", "暂停"].includes(busy)
+                      }
+                      onClick={() => run("stop")}
+                    >
+                      {busy === "stop" ? "正在终止" : "终止任务"}
+                    </button>
                   </div>
+                  <p>暂停会保留进度。终止会结束本次任务，不会取消订单。</p>
                 </>
               )}
               {current.phase === "review" && (

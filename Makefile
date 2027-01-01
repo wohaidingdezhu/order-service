@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make trace-check  在 make observe 启动的临时商店演练行锁和审批重放'
 	@echo "make queue-bench  测量不同队列长度下的名额归还和补票开销"
 	@echo "make go-lab  核心示例与并发测试    make go-bench  对比内存分配"
 	@echo 'make observe  启动隔离监控环境    make observe-down  停止实验'
@@ -204,7 +205,7 @@ start-observe:
 	@case "$$HTTP_ADDR" in 127.0.0.1:*) ;; *) echo "HTTP_ADDR 必须绑定本机"; exit 1;; esac
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/metrics-api ./cmd/app
 	$(OBSERVE) up -d --wait
-	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090'
+	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090   Jaeger http://127.0.0.1:16686'
 observe-down:
 	$(OBSERVE) down
 
@@ -237,3 +238,8 @@ go-trace:
 .PHONY: queue-bench
 queue-bench:
 	go test -run '^$$' -bench '^BenchmarkAdmissionRelease$$' -count=5 -benchtime=350ms -benchmem ./internal/usecase/checkout
+
+# 对独立监控环境演练一笔模拟下单、Agent 审批和重复提交。
+.PHONY: trace-check
+trace-check:
+	python3 scripts/check-traces.py

@@ -8,7 +8,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"order-service/internal/entity"
+	"order-service/internal/telemetry"
 	"order-service/internal/usecase/assistant"
 	"order-service/internal/usecase/inflight"
 )
@@ -44,18 +47,35 @@ func (s *Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd
 	if cmd != "step" {
 		// 只有完全相同的决定可以共用提交结果。批准和拒绝必须分别竞争数据库中的同一行。
 		r, _, err := s.decisions.Do(ctx, key, func() (entity.Run, error) { return s.advance(ctx, actor, id, cmd, version) })
+		// 只有数据库确认已终止才能中断模型。失败、越权或版本过期的 stop 不得影响运行中的任务。
+		if err == nil && cmd == "stop" && r.Phase == "stopped" {
+			key.command = "step"
+			if cancel, ok := s.steps.Load(key); ok {
+				cancel.(context.CancelCauseFunc)(entity.ErrCheckpoint)
+			}
+		}
 		return r, err
 	}
 	// 同一个检查点只让一个请求进入规划。不同用户不能通过这个键探测彼此的任务。
-	if _, busy := s.steps.LoadOrStore(key, struct{}{}); busy {
+	work, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if _, busy := s.steps.LoadOrStore(key, cancel); busy {
 		return entity.Run{}, entity.ErrCheckpoint
 	}
 	defer s.steps.Delete(key)
-	return s.advance(ctx, actor, id, cmd, version)
+	r, err := s.advance(work, actor, id, cmd, version)
+	// 模型的 HTTP 请求会收到取消信号。旧步骤向调用者报告版本冲突，避免把正常终止误记为 500。
+	if context.Cause(work) == entity.ErrCheckpoint {
+		trace.SpanFromContext(ctx).AddEvent("agent.interrupted")
+		return entity.Run{}, entity.ErrCheckpoint
+	}
+	return r, err
 }
 
 func (s *Service) advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {
-	r, err := s.Store.LoadRun(ctx, actor.ID, id)
+	loadCtx, loadSpan := telemetry.Start(ctx, "agent.load")
+	r, err := s.Store.LoadRun(loadCtx, actor.ID, id)
+	loadSpan.End()
 	if err != nil {
 		return entity.Run{}, err
 	}
@@ -64,39 +84,56 @@ func (s *Service) advance(ctx context.Context, actor entity.Actor, id int64, cmd
 	}
 	// ValidateCommand 通过且版本不同，只可能是完全一致的终态重放，无需再取写锁。
 	if version != len(r.Steps) {
+		trace.SpanFromContext(ctx).AddEvent("agent.replay")
 		return r, nil
 	}
 	var step entity.Observation
 	if cmd == "step" {
+		planCtx, planSpan := telemetry.Start(ctx, "agent.plan")
 		allowed := r.Available()
 		step.Tool = allowed[0]
 		step.Source = "规则"
 		// 不持有订单锁等待模型。工具执行时，仓储会重新检查版本和状态。
 		if s.Plan != nil && len(allowed) > 1 {
-			step = s.choose(ctx, r, allowed)
-			if err := ctx.Err(); err != nil {
-				return entity.Run{}, err
-			}
+			step = s.choose(planCtx, r, allowed)
 		}
-		// 只读工具基于已保存的订单快照执行。提交前仍需重新锁定并比对当前订单。
-		o := r.Order
-		switch step.Tool {
-		case "inspect_order":
-			label := map[string]string{"pending": "待支付", "completed": "已完成"}[o.Status]
-			step.Result = fmt.Sprintf("订单 #%d · %s · ¥%d.%02d", o.ID, label, o.Total/100, o.Total%100)
-		case "count_items":
-			count := 0
-			for _, x := range o.Items {
-				count += x.Quantity
-			}
-			step.Result = fmt.Sprintf("整单共 %d 种商品，合计 %d 件。", len(o.Items), count)
-		case "read_cancel_rule", "read_return_rule":
-			step.Result = assistant.ActionRule(r.Action())
-		default:
-			return entity.Run{}, entity.ErrInvalid
+		// 来源是服务端定义的“规则、回退或本机模型”，绝不记录提示词和模型原始输出。
+		planSpan.SetAttributes(attribute.String("agent.source", step.Source))
+		planSpan.End()
+		if err := ctx.Err(); err != nil {
+			return entity.Run{}, err
+		}
+		step.Result, err = executeTool(ctx, r, step.Tool)
+		if err != nil {
+			return entity.Run{}, err
 		}
 	}
-	return s.Store.CommitRun(ctx, actor, id, cmd, version, step)
+	// 到这里命令已经通过 ValidateCommand，只能是 step、approve、reject、stop。
+	commitCtx, commitSpan := telemetry.Start(ctx, "agent.commit."+cmd)
+	defer commitSpan.End()
+	return s.Store.CommitRun(commitCtx, actor, id, cmd, version, step)
+}
+
+func executeTool(ctx context.Context, r entity.Run, tool string) (string, error) {
+	_, span := telemetry.Start(ctx, "agent.tool."+tool)
+	defer span.End()
+	// 只读工具基于已保存的订单快照执行。提交前仍需重新锁定并比对当前订单。
+	o := r.Order
+	switch tool {
+	case "inspect_order":
+		label := map[string]string{"pending": "待支付", "completed": "已完成"}[o.Status]
+		return fmt.Sprintf("订单 #%d · %s · ¥%d.%02d", o.ID, label, o.Total/100, o.Total%100), nil
+	case "count_items":
+		count := 0
+		for _, x := range o.Items {
+			count += x.Quantity
+		}
+		return fmt.Sprintf("整单共 %d 种商品，合计 %d 件。", len(o.Items), count), nil
+	case "read_cancel_rule", "read_return_rule":
+		return assistant.ActionRule(r.Action()), nil
+	default:
+		return "", entity.ErrInvalid
+	}
 }
 
 // 只在调用规划器期间占用本进程的推理名额，等待数据库时及时让给其他任务。

@@ -149,6 +149,21 @@ func Run(ctx context.Context, args []string) error {
 	// 监控默认关闭。Compose 只在其内部网络中开放指标端口。
 	var middleware []gin.HandlerFunc
 	if timings != nil {
+		if os.Getenv("SHOP_JAEGER") == "1" {
+			provider, err := monitor.LabProvider(ctx)
+			if err != nil {
+				return errors.New("无法初始化本机追踪")
+			}
+			middleware = append(middleware, monitor.TraceRequests(provider))
+			// 退出时请求 Context 已取消，给最后一批跨度独立的发送期限。
+			defer func() {
+				flush, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if provider.Shutdown(flush) != nil {
+					slog.Warn("追踪导出未完成")
+				}
+			}()
+		}
 		metrics := monitor.New(db, shopService, guard)
 		metrics.RegisterTimings(timings)
 		middleware = append(middleware, metrics.Middleware)

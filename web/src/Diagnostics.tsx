@@ -48,6 +48,7 @@ export function Diagnostics() {
     <section className="learn waves diagnostics">
       <div className="row">
         <a href="#concurrency">← 高并发实验室</a>
+        <a href="#traces">请求追踪实验室</a>
         <a href="#go-core">Go 核心实训</a>
         <a href="#flash">咖啡杯秒杀 →</a>
       </div>

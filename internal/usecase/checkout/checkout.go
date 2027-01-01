@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"order-service/internal/entity"
+	"order-service/internal/telemetry"
 	"order-service/internal/usecase/agent"
 	"order-service/internal/usecase/flash"
 	"order-service/internal/usecase/inflight"
@@ -81,7 +82,9 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 		if s.OnAttempt != nil {
 			start = time.Now()
 		}
-		err := s.gate.enter(ctx, b.Items)
+		admissionCtx, admissionSpan := telemetry.Start(ctx, "checkout.admission")
+		err := s.gate.enter(admissionCtx, b.Items)
+		admissionSpan.End()
 		if s.OnAttempt != nil {
 			// time.Now 包含单调时钟读数，用同一时间点切开两段，避免时间校准造成偏差。
 			entered := time.Now()
@@ -93,7 +96,10 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 			return entity.Checkout{}, err
 		}
 		defer s.gate.leave(b.Items)
-		o, fresh, e := s.Repository.Create(ctx, actor.ID, key, b)
+		// 仓储和准入是并列阶段。把仓储的子 Context 传入 pgx，SQL 就能归到本次建单。
+		storeCtx, storeSpan := telemetry.Start(ctx, "checkout.repository")
+		defer storeSpan.End()
+		o, fresh, e := s.Repository.Create(storeCtx, actor.ID, key, b)
 		if s.OnAttempt != nil {
 			sample.Repository = time.Since(start)
 		}

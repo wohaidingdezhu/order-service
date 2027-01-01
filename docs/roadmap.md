@@ -32,7 +32,7 @@
 
 ## 后续 · P1 与 P2
 
-1. 先完成[持续压测、pprof 与 Grafana 练习](monitoring.md)，记录延迟分位数、积压和连接等待。运行 make go-bench 和 make go-trace，对照慢语句与调度等待。后续补充 OpenTelemetry 跨服务追踪。
+1. 先完成[持续压测、pprof 与 Grafana 练习](monitoring.md)，记录延迟分位数、积压和连接等待。运行 make go-bench 和 make go-trace，对照慢语句与调度等待。完成 [OpenTelemetry 与 Jaeger](tracing.md) 的单请求实验，再探索 RabbitMQ 跨进程追踪。
 2. 在同一模块化单体上练限流、熔断、降级、超时和有界重试。通过故障实验理解分布式 ID、CAP、分布式事务和最终一致性。
 3. 用 Linux、Nginx、HTTPS 和 Docker 配置环境，做一次数据备份与恢复。确有独立部署需求后再拆网关、服务发现、gRPC 和 Protobuf。Kubernetes、Helm 和自动扩缩容留到 P2。
 4. 穿插基础练习。用一次 HTTP 请求解释 DNS、TCP、UDP、TLS 和连接复用；用数据库连接解释进程、线程、协程、内存、文件描述符与系统调用。用商品搜索、订单分页和待处理任务练数组、链表、哈希表、树、堆、队列、排序、二分、滑动窗口、递归和复杂度。每次通过 Git diff、代码审查、调试和重构复盘工厂、策略、适配器、观察者与依赖注入。

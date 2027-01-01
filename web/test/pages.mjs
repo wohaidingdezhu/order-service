@@ -150,6 +150,23 @@ try {
     await page.getByText("← 学习地图").click();
     await page.getByText("高并发实验室 →").click();
     await page.getByText(/订单性能诊断 ·/).click();
+    await page.getByText("请求追踪实验室", { exact: true }).click();
+    await page.getByText("一笔慢订单卡在哪里？").waitFor();
+    await page
+      .locator(".trace-note code")
+      .getByText("db.select_for_update")
+      .waitFor();
+    await click("工具选择");
+    await page.locator(".trace-line").filter({ hasText: "核对订单" }).click();
+    await page.getByText("agent.tool.inspect_order", { exact: true }).waitFor();
+    await click("首次批准");
+    await fits();
+    await click("重复批准");
+    assert.equal(
+      await page.locator(".trace-stats b").last().textContent(),
+      "0 次",
+    );
+    await page.getByText("← 订单性能诊断").click();
     await page.getByText("持续压测 · 行锁干扰").waitFor();
     await click("P99");
     await page.getByText(/取排在第 99%/).waitFor();
@@ -246,6 +263,15 @@ try {
     await click("核对并批准");
     await click("批准并取消订单");
     await page.getByText("订单已取消，库存已回补。").waitFor();
+    await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
+    await click("运行到审批");
+    await page.getByText(/已保存 1 .*3 步/).waitFor();
+    await click("终止任务");
+    await page.locator(".run-panel .agent-mode").getByText("已终止").waitFor();
+    await page.waitForTimeout(900);
+    await page.reload();
+    await page.locator(".run-panel .agent-mode").getByText("已终止").waitFor();
+    assert.equal(await page.locator(".run-panel li").count(), 2);
     await fits();
     await page.goto(base + "#flash");
     await click("申请抢购");

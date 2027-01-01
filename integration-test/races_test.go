@@ -80,7 +80,7 @@ func TestConcurrentAgentBusy(t *testing.T) {
 	l.restartAgent(t, func(ctx context.Context, _ string, _ []string, _ []string) (string, error) {
 		select {
 		case <-started:
-			t.Error("同时进入两次规划")
+			// 只有第一个任务真正退出，第二个任务的下一检查点才能重新获得模型名额。
 			return "count_items", nil
 		default:
 			close(started)
@@ -105,6 +105,9 @@ func TestConcurrentAgentBusy(t *testing.T) {
 	}
 	expect(t, l.runRequest("a", "/1/step", `{"version":0}`), 409)
 	expect(t, l.runRequest("b", "/1/step", `{"version":0}`), 404)
+	// 同一个任务编号下错误的用户或版本都不能触发取消。
+	expect(t, l.runRequest("b", "/1/stop", `{"version":0}`), 404)
+	expect(t, l.runRequest("a", "/1/stop", `{"version":1}`), 409)
 	other := l.advance(t, 2, "step", 0)
 	if other.Steps[0].Source != "模型忙 · 规则回退" {
 		t.Fatal(other)
@@ -113,8 +116,20 @@ func TestConcurrentAgentBusy(t *testing.T) {
 	if l.advance(t, 1, "stop", 0).Phase != "stopped" {
 		t.Fatal("终止失败")
 	}
-	close(release)
-	expect(t, <-reply, 409)
+	select {
+	case w := <-reply:
+		expect(t, w, 409)
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("终止已提交，模型仍然占用名额")
+	}
+	// 任务二刚才使用规则执行了 inspect_order，剩余候选有 count_items 和 read_cancel_rule。
+	next := l.advance(t, 2, "step", 1)
+	if next.Steps[1].Source != "本机 Qwen" || next.Steps[1].Tool != "count_items" {
+		t.Fatal("模型名额未恢复")
+	}
+	l.restartAgent(t, nil)
+	expect(t, l.runRequest("a", "/1/step", `{"version":0}`), 409)
 	l.reconcile(t, 8, 1, 4, 2)
 }
 

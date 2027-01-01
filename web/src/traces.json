@@ -1,0 +1,332 @@
+{
+  "checkout": [
+    {
+      "name": "POST /v2/orders",
+      "parent": null,
+      "start": 0,
+      "duration": 125860,
+      "slow": false
+    },
+    {
+      "name": "checkout.admission",
+      "parent": 0,
+      "start": 634,
+      "duration": 21,
+      "slow": false
+    },
+    {
+      "name": "checkout.repository",
+      "parent": 0,
+      "start": 670,
+      "duration": 125040,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 2,
+      "start": 677,
+      "duration": 7,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 2,
+      "start": 734,
+      "duration": 408,
+      "slow": false
+    },
+    {
+      "name": "db.batch",
+      "parent": 2,
+      "start": 1183,
+      "duration": 803,
+      "slow": false
+    },
+    {
+      "name": "db.select_for_update",
+      "parent": 2,
+      "start": 2049,
+      "duration": 111342,
+      "slow": true
+    },
+    {
+      "name": "db.insert",
+      "parent": 2,
+      "start": 113495,
+      "duration": 1389,
+      "slow": false
+    },
+    {
+      "name": "db.update",
+      "parent": 2,
+      "start": 115088,
+      "duration": 2885,
+      "slow": false
+    },
+    {
+      "name": "db.insert",
+      "parent": 2,
+      "start": 118466,
+      "duration": 3023,
+      "slow": false
+    },
+    {
+      "name": "db.insert",
+      "parent": 2,
+      "start": 121533,
+      "duration": 3428,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 2,
+      "start": 125003,
+      "duration": 227,
+      "slow": false
+    }
+  ],
+  "tool": [
+    {
+      "name": "POST /v2/agent/runs/:id/:command",
+      "parent": null,
+      "start": 0,
+      "duration": 1111,
+      "slow": false
+    },
+    {
+      "name": "agent.load",
+      "parent": 0,
+      "start": 232,
+      "duration": 311,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 1,
+      "start": 234,
+      "duration": 3,
+      "slow": false
+    },
+    {
+      "name": "db.select",
+      "parent": 1,
+      "start": 247,
+      "duration": 287,
+      "slow": false
+    },
+    {
+      "name": "agent.plan",
+      "parent": 0,
+      "start": 545,
+      "duration": 2,
+      "slow": false
+    },
+    {
+      "name": "agent.tool.inspect_order",
+      "parent": 0,
+      "start": 551,
+      "duration": 2,
+      "slow": false
+    },
+    {
+      "name": "agent.commit.step",
+      "parent": 0,
+      "start": 554,
+      "duration": 476,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 6,
+      "start": 555,
+      "duration": 0,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 6,
+      "start": 558,
+      "duration": 103,
+      "slow": false
+    },
+    {
+      "name": "db.select_for_update",
+      "parent": 6,
+      "start": 670,
+      "duration": 72,
+      "slow": false
+    },
+    {
+      "name": "db.select_for_update",
+      "parent": 6,
+      "start": 753,
+      "duration": 59,
+      "slow": false
+    },
+    {
+      "name": "db.select",
+      "parent": 6,
+      "start": 817,
+      "duration": 47,
+      "slow": false
+    },
+    {
+      "name": "db.update",
+      "parent": 6,
+      "start": 869,
+      "duration": 111,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 6,
+      "start": 986,
+      "duration": 40,
+      "slow": false
+    }
+  ],
+  "approve": [
+    {
+      "name": "POST /v2/agent/runs/:id/:command",
+      "parent": null,
+      "start": 0,
+      "duration": 3678,
+      "slow": false
+    },
+    {
+      "name": "agent.load",
+      "parent": 0,
+      "start": 205,
+      "duration": 322,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 1,
+      "start": 207,
+      "duration": 4,
+      "slow": false
+    },
+    {
+      "name": "db.select",
+      "parent": 1,
+      "start": 224,
+      "duration": 296,
+      "slow": false
+    },
+    {
+      "name": "agent.commit.approve",
+      "parent": 0,
+      "start": 530,
+      "duration": 2994,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 4,
+      "start": 531,
+      "duration": 0,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 4,
+      "start": 534,
+      "duration": 60,
+      "slow": false
+    },
+    {
+      "name": "db.select_for_update",
+      "parent": 4,
+      "start": 606,
+      "duration": 111,
+      "slow": false
+    },
+    {
+      "name": "db.select_for_update",
+      "parent": 4,
+      "start": 725,
+      "duration": 78,
+      "slow": false
+    },
+    {
+      "name": "db.select",
+      "parent": 4,
+      "start": 807,
+      "duration": 52,
+      "slow": false
+    },
+    {
+      "name": "db.update",
+      "parent": 4,
+      "start": 886,
+      "duration": 226,
+      "slow": false
+    },
+    {
+      "name": "db.update",
+      "parent": 4,
+      "start": 1117,
+      "duration": 99,
+      "slow": false
+    },
+    {
+      "name": "db.insert",
+      "parent": 4,
+      "start": 1225,
+      "duration": 198,
+      "slow": false
+    },
+    {
+      "name": "db.insert",
+      "parent": 4,
+      "start": 1428,
+      "duration": 159,
+      "slow": false
+    },
+    {
+      "name": "db.update",
+      "parent": 4,
+      "start": 1597,
+      "duration": 136,
+      "slow": false
+    },
+    {
+      "name": "db.other",
+      "parent": 4,
+      "start": 1739,
+      "duration": 65,
+      "slow": false
+    }
+  ],
+  "replay": [
+    {
+      "name": "POST /v2/agent/runs/:id/:command",
+      "parent": null,
+      "start": 0,
+      "duration": 2907,
+      "slow": false
+    },
+    {
+      "name": "agent.load",
+      "parent": 0,
+      "start": 911,
+      "duration": 1700,
+      "slow": false
+    },
+    {
+      "name": "db.acquire",
+      "parent": 1,
+      "start": 920,
+      "duration": 18,
+      "slow": false
+    },
+    {
+      "name": "db.select",
+      "parent": 1,
+      "start": 995,
+      "duration": 1508,
+      "slow": false
+    }
+  ]
+}

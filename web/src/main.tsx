@@ -1,3 +1,4 @@
+import { TraceLab } from "./TraceLab";
 import { GoLab } from "./GoLab";
 import { Diagnostics } from "./Diagnostics";
 import { FlashSale } from "./FlashSale";
@@ -158,6 +159,28 @@ function Root() {
   return <App key={user} user={user} switchUser={set} />;
 }
 
+function LocalTrace({ user }: { user: string }) {
+  const [id, setId] = useState("");
+  useEffect(() => {
+    function read(event: Event) {
+      const { owner, trace } = (event as CustomEvent).detail;
+      if (owner === user && /^[a-f0-9]{32}$/.test(trace)) setId(trace);
+    }
+    window.addEventListener("shop-trace", read);
+    return () => window.removeEventListener("shop-trace", read);
+  }, [user]);
+  return id ? (
+    <p className="local-trace">
+      <a
+        href={"http://127.0.0.1:16686/trace/" + id}
+        target="_blank"
+        rel="noreferrer"
+      >
+        在 Jaeger 查看最近一次写请求 ↗
+      </a>
+    </p>
+  ) : null;
+}
 function App({
   user,
   switchUser,
@@ -173,6 +196,7 @@ function App({
     name === "support" ||
     name === "assistant" ||
     name === "agent" ||
+    name === "traces" ||
     name === "go-core" ||
     name === "diagnostics" ||
     name === "flash" ||
@@ -242,7 +266,7 @@ function App({
       changeFilter("");
       open("");
       if (
-        /^(merchant|support|assistant|agent|go-core|diagnostics|flash|concurrency)(\?|$)/.test(
+        /^(merchant|support|assistant|agent|traces|go-core|diagnostics|flash|concurrency)(\?|$)/.test(
           route,
         )
       )
@@ -386,6 +410,7 @@ function App({
                 className={
                   page === id ||
                   ((page === "concurrency" ||
+                    page === "traces" ||
                     page === "go-core" ||
                     page === "diagnostics" ||
                     page === "flash") &&
@@ -431,6 +456,7 @@ function App({
         </div>
       </header>
       <main className="wrap">
+        {__LOCAL__ && <LocalTrace user={user} />}
         {!desk && error && (
           <p role="alert">
             {error} <button onClick={load}>重新加载</button>
@@ -440,6 +466,8 @@ function App({
           <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
+        ) : page === "traces" ? (
+          <TraceLab />
         ) : page === "go-core" ? (
           <GoLab topic={new URLSearchParams(params).get("topic")} />
         ) : page === "diagnostics" ? (

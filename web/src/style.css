@@ -2006,3 +2006,116 @@ pre {
   color: white;
   background: var(--green);
 }
+
+.trace-stats,
+.trace-line,
+.trace-axis {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: minmax(118px, 1fr) 2fr minmax(74px, auto);
+  font-variant-numeric: tabular-nums;
+}
+.trace-stats {
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 16px;
+}
+.trace-stats b,
+.trace-note code {
+  display: block;
+  margin-top: 5px;
+  color: var(--green);
+}
+.trace-note {
+  background: #edf5ef;
+  padding: 16px;
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+.trace-note p {
+  color: #334f45;
+  margin: 8px 0;
+}
+.trace-line,
+.trace-axis {
+  width: 100%;
+  text-align: left;
+  padding: 10px 6px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.trace-axis {
+  font-size: 12px;
+  color: #566d63;
+  margin-top: 12px;
+}
+.trace-axis span:last-child,
+.trace-line span:last-child {
+  text-align: right;
+}
+.trace-line > i {
+  height: 10px;
+  background: #e3eee9;
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.trace-line > i > i {
+  background: #21755d;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 4px;
+}
+.trace-line > i > .slow {
+  background: #b6501d;
+}
+.trace-line:hover,
+.trace-line[aria-pressed="true"] {
+  background: #ecf5ee;
+  color: #104e3f;
+}
+.trace-line[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--green);
+  font-weight: 650;
+}
+.trace-lab summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .trace-lab .wave-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .trace-lab .wave-tabs button:last-child {
+    grid-column: auto;
+  }
+  .trace-line,
+  .trace-axis {
+    grid-template-columns: 107px 1fr 65px;
+    gap: 4px;
+    font-size: 12px;
+    padding: 11px 4px;
+  }
+  .trace-stats b {
+    font-size: 14px;
+  }
+  .trace-stats small {
+    font-size: 12px;
+  }
+  .trace-lab pre {
+    font-size: 12px;
+  }
+}
+.local-trace {
+  text-align: right;
+  font-size: 14px;
+  margin: 8px 0;
+}
+.local-trace a {
+  color: var(--green);
+  text-decoration: underline;
+}

@@ -236,6 +236,13 @@ export async function api(owner, path, body, key) {
         signal: AbortSignal.timeout(command ? 20000 : 10000),
       },
     );
+    // 只通知当前标签页。仅对写操作保留一个追踪入口，后台刷新不能覆盖它。
+    const trace = response.headers.get("X-Trace-ID");
+    if (!read && trace && /^[a-f0-9]{32}$/.test(trace)) {
+      window.dispatchEvent(
+        new CustomEvent("shop-trace", { detail: { owner, trace } }),
+      );
+    }
     const data = await response.json();
     if (!response.ok) throw Error(data.message || "请求失败");
     return data;

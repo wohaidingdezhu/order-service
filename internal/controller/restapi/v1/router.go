@@ -85,7 +85,7 @@ func observe(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Next()
 	// 只记录路由模板。请求体、查询参数和 Authorization 均不进入访问日志。
-	slog.Info("http", "request_id", id, "method", c.Request.Method, "route", c.FullPath(),
+	slog.Info("http", "request_id", id, "trace_id", c.Writer.Header().Get("X-Trace-ID"), "method", c.Request.Method, "route", c.FullPath(),
 		"status", c.Writer.Status(), "elapsed_ms", time.Since(start).Milliseconds())
 }
 

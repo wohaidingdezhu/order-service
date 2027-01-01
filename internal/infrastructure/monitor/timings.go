@@ -2,12 +2,15 @@ package monitor
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
+
+	"order-service/internal/telemetry"
 )
 
 // Timings 同时满足三个接口。编译期检查可防止升级 pgx 后悄悄丢失其中一种采样。
@@ -53,6 +56,7 @@ type timerKey uint8
 const (
 	acquireKey timerKey = iota
 	queryKey
+	lockKey
 	batchKey
 )
 
@@ -62,7 +66,11 @@ func (t *Timings) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxp
 func (t *Timings) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, d pgxpool.TraceAcquireEndData) {
 	t.observe(ctx, acquireKey, "acquire", d.Err)
 }
-func (t *Timings) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+func (t *Timings) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	// 只保留分类。语句含 FOR UPDATE 代表请求加锁，不等于实际发生过锁等待。
+	if strings.Contains(data.SQL, "FOR UPDATE") {
+		ctx = context.WithValue(ctx, lockKey, true)
+	}
 	return context.WithValue(ctx, queryKey, time.Now())
 }
 func (t *Timings) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
@@ -88,7 +96,13 @@ func (t *Timings) observe(ctx context.Context, key timerKey, op string, err erro
 	if !ok {
 		return
 	}
-	elapsed := time.Since(start)
+	end := time.Now()
+	elapsed := end.Sub(start)
+	traceOp := op
+	if key == queryKey && ctx.Value(lockKey) == true {
+		traceOp = "select_for_update"
+	}
+	telemetry.Database(ctx, traceOp, start, end, err != nil)
 	result := "ok"
 	if err != nil {
 		result = "error"

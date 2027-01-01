@@ -34,9 +34,13 @@ services:
       interval: 3s
       timeout: 6s
       retries: 30
+  jaeger:
+    image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports: ["127.0.0.1:16686:16686"]
   api:
     image: alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
     depends_on:
+      jaeger: {condition: service_started}
       db: {condition: service_healthy}
       cache: {condition: service_healthy}
       rabbit: {condition: service_healthy}
@@ -47,6 +51,7 @@ services:
     ports: ["${HTTP_ADDR}:18080"]
     environment:
       HTTP_ADDR: ":18080"
+      SHOP_JAEGER: "1"
       METRICS_ADDR: ":9091"
       DATABASE_URL: postgres://orders:${POSTGRES_PASSWORD:?}@db:5432/orders?sslmode=disable
       ALICE_TOKEN: ${ALICE_TOKEN:?}
