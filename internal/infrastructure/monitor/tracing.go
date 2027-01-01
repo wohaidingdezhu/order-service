@@ -36,7 +36,7 @@ func TraceRequests(provider trace.TracerProvider) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		route := c.FullPath()
 		switch route {
-		case "/v2/orders", "/v2/agent/runs", "/v2/agent/runs/:id/:command":
+		case "/v2/orders", "/v2/agent/runs", "/v2/agent/runs/:id", "/v2/agent/runs/:id/:command":
 		default:
 			c.Next()
 			return

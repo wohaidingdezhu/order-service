@@ -48,6 +48,12 @@ export function workflow(db, user, path, body, change) {
     db.runs = [run, ...runs];
     return run;
   }
+  const detail = /^\/agent\/runs\/([1-9]\d*)$/.exec(path);
+  if (detail && body == null) {
+    const saved = mine.find((r) => r.id === Number(detail[1]));
+    if (!saved) throw Error("任务不存在");
+    return saved;
+  }
   const parts = /^\/agent\/runs\/(\d+)\/(step|stop|approve|reject)$/.exec(path);
   const run = parts && mine.find((r) => r.id === Number(parts[1]));
   if (!run) throw Error("任务不存在");

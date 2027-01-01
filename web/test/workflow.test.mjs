@@ -61,3 +61,18 @@ test("已完成订单只申请整单退货，不代替客服退款", () => {
   assert.equal(db.orders[0].status, "returning");
   assert.equal(db.products.find((p) => p.sku === "GO-MUG").stock, 3);
 });
+test("回读按任务号和买家过滤，历史列表截断也能找回早期检查点", () => {
+  const db = prepare();
+  for (let i = 0; i < 11; i++) {
+    const { id } = start(db);
+    transact(db, "alice", base + "/" + id + "/stop", { version: 0 });
+  }
+  const before = structuredClone(db);
+  assert.equal(
+    transact(db, "alice", base, null).some((r) => r.id === 1),
+    false,
+  );
+  assert.equal(transact(db, "alice", base + "/1", null).phase, "stopped");
+  assert.throws(() => transact(db, "bob", base + "/1", null), /任务不存在/);
+  assert.deepEqual(db, before);
+});

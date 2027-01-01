@@ -247,7 +247,13 @@ try {
     // 演示账号 Bob 没有历史订单，直接从新任务验证两次刷新、拒绝越权与审批。
     await page.goto(base + "#agent");
     await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
-    await click("单步执行");
+    const drop = page.getByLabel("模拟下次响应丢失", { exact: true });
+    await drop.check();
+    await click("运行到审批");
+    await page.getByText(/已回读检查点 1 · 可继续/).waitFor();
+    assert.equal(await drop.isChecked(), false);
+    await page.waitForTimeout(950);
+    await fits();
     await page.getByText(/已保存 1 .*3 步/).waitFor();
     await page.reload();
     await page.getByText("查看工具选择与检查点").click();
@@ -260,8 +266,12 @@ try {
     await click("核对并批准");
     await fits();
     await click("返回核对");
+    await drop.check();
     await click("核对并批准");
     await click("批准并取消订单");
+    await page.getByText(/已回读检查点 4 · 已执行/).waitFor();
+    assert.equal(await page.locator(".run-panel li").count(), 4);
+    await fits();
     await page.getByText("订单已取消，库存已回补。").waitFor();
     await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
     await click("运行到审批");

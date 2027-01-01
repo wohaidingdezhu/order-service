@@ -52,6 +52,39 @@ func (l *lab) restartAgent(t *testing.T, plan agent.Planner) {
 	l.login(t)
 }
 
+func TestAgentCheckpointRead(t *testing.T) {
+	l := setup(t)
+	expect(t, l.checkout("a", "", "new", basket), 201)
+	expect(t, l.runRequest("a", "", `{"order_id":1}`), 200)
+	expect(t, l.runRequest("", "/1", ""), 401)
+	expect(t, l.runRequest("m", "/1", ""), 403)
+	expect(t, l.runRequest("b", "/1", ""), 404)
+	expect(t, l.runRequest("a", "/2", ""), 404)
+	for _, path := range []string{"/0", "/-1", "/abc", "/9223372036854775808"} {
+		expect(t, l.runRequest("a", path, ""), 400)
+	}
+	// 丢弃写响应体，调用方只能从持久化结果判断进度。
+	expect(t, l.runRequest("a", "/1/step", `{"version":0}`), 200)
+	l.restartAgent(t, nil)
+	w := l.runRequest("a", "/1", "")
+	r := readRun(t, w)
+	if w.Header().Get("Cache-Control") != "no-store" || r.ID != 1 || r.Phase != "running" || len(r.Steps) != 1 {
+		t.Fatal(r)
+	}
+	l.advance(t, r.ID, "step", len(r.Steps))
+	l.advance(t, r.ID, "step", 2)
+	expect(t, l.runRequest("a", "/1/approve", `{"version":3}`), 200)
+	l.restartAgent(t, nil)
+	// 即使多个标签页同时核对，也只能观察到一笔取消及其库存流水。
+	for _, w := range burst(8, func(int) *httptest.ResponseRecorder { return l.runRequest("a", "/1", "") }) {
+		got := readRun(t, w)
+		if got.ID != r.ID || got.Phase != "done" || len(got.Steps) != 4 || got.Steps[3].Tool != "cancel" {
+			t.Fatal(got)
+		}
+	}
+	l.reconcile(t, 10, 5, 4, 2)
+}
+
 func TestConcurrentAgentApproval(t *testing.T) {
 	l := setup(t)
 	expect(t, l.checkout("a", "", "new", basket), 201)

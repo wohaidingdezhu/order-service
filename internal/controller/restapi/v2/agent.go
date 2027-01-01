@@ -32,6 +32,22 @@ func registerRuns(group *gin.RouterGroup, s *agent.Service, fail func(*gin.Conte
 		}
 		c.JSON(200, rows)
 	})
+	// 只回读指定任务。列表仅保留最近十条终态记录，按列表位置猜测容易把其他任务当成本次结果。
+	runs.GET("/:id", func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil || id < 1 {
+			fail(c, entity.ErrInvalid)
+			return
+		}
+		// 身份来自已验证的会话。将买家和编号一起交给数据库过滤，跨账号和不存在都返回 404。
+		r, err := s.Store.LoadRun(c.Request.Context(), c.MustGet("actor").(entity.Actor).ID, id)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, r)
+	})
 	runs.POST("", func(c *gin.Context) {
 		var b struct {
 			ID int64 `json:"order_id"`

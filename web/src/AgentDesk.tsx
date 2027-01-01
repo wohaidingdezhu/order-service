@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, demo } from "./store.mjs";
+import { readCheckpoint, submitOnce } from "./recovery.mjs";
 import { meta } from "./catalog.mjs";
 declare const __LOCAL__: boolean;
 const client = __LOCAL__ ? api : demo;
@@ -51,6 +52,11 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
   const [selected, pick] = useState(0);
   const [busy, working] = useState("刷新");
   const [error, fail] = useState("");
+  const [dropFor, simulate] = useState<number | null>(null);
+  const [checks, setChecks] = useState<
+    Record<number, { blocked: boolean; message: string }>
+  >({});
+  const check = checks[selected];
   const pause = useRef(false);
   // 终止操作可以抢在慢步骤返回前发出。旧操作只能结束自己的请求，不能覆盖较新的界面状态。
   const operation = useRef(0);
@@ -65,7 +71,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
   const phase = (r: Run) =>
     r.phase === "running" && !busy ? "可继续" : phases[r.phase];
   // 所有步骤单独请求。刷新只读取保存的状态，绝不替买家点击批准。
-  async function refresh() {
+  async function refresh(keep?: Run) {
     const [list, pending, completed] = await Promise.all([
       client(user, base, null, ""),
       ...["pending", "completed"].map((status) =>
@@ -74,6 +80,12 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
     ]);
     if (!alive.current) return;
     const rows: Run[] = list;
+    // 终态可能被其他标签页新建的任务挤出历史列表。仍保留刚核对过的那一条。
+    if (keep && !rows.some((r) => r.id === keep.id)) rows.unshift(keep);
+    if (!keep) {
+      setChecks({});
+      simulate(null);
+    }
     setRuns(rows);
     setOrders(
       [...pending.items, ...completed.items].filter(
@@ -109,7 +121,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
   }
   useEffect(() => {
     alive.current = true;
-    void perform("刷新", refresh);
+    void perform("刷新", () => refresh());
     return () => {
       alive.current = false;
       pause.current = true;
@@ -125,22 +137,75 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
       save(await client(user, base, { order_id: id }, ""));
     });
   }
+  const read = (id: number) => client(user, base + "/" + id, null, "");
+  function report(id: number, message: string, blocked = false) {
+    setChecks((old) => ({ ...old, [id]: { message, blocked } }));
+  }
+  function verify(before: Run) {
+    void perform("核对", async (ticket) => {
+      const saved = await readCheckpoint(before, read);
+      if (!alive.current || ticket !== operation.current) return;
+      save(saved);
+      report(
+        saved.id,
+        `已重新核对检查点 ${saved.steps.length}。请按当前进度决定下一步。`,
+      );
+      if (!active(saved)) await refresh(saved);
+    });
+  }
   function run(cmd: string) {
     const interrupt = cmd === "stop" && ["auto", "step", "暂停"].includes(busy);
-    if (!current || (busy && !interrupt)) return;
+    if (!current || check?.blocked || (busy && !interrupt)) return;
     const first = current;
     void perform(cmd, async (ticket) => {
       let r = first;
       const auto = cmd === "auto";
+      const valid = () => alive.current && ticket === operation.current;
+      let drop = !__LOCAL__ && dropFor === first.id;
+      simulate(null);
+      report(first.id, "");
       do {
-        r = await client(
-          user,
-          base + "/" + r.id + "/" + (auto ? "step" : cmd),
-          { version: r.steps.length },
-          "",
-        );
-        if (!alive.current || ticket !== operation.current) return;
+        // 等待回读时，用户可能已终止任务。旧操作不得写入新操作的提示或检查点。
+        let outcome;
+        try {
+          outcome = await submitOnce(
+            r,
+            () =>
+              client(
+                user,
+                base + "/" + r.id + "/" + (auto ? "step" : cmd),
+                { version: r.steps.length },
+                "",
+              ),
+            read,
+            valid,
+            drop,
+          );
+        } catch {
+          if (valid())
+            report(
+              r.id,
+              "暂时无法核对提交结果。请恢复网络后重新核对，系统不会自动重发。",
+              true,
+            );
+          return;
+        }
+        if (!outcome || !valid()) return;
+        const previous = r.steps.length;
+        r = outcome.run;
         save(r);
+        if (outcome.recovered) {
+          const unchanged = r.steps.length === previous;
+          report(
+            r.id,
+            unchanged
+              ? `暂未看到新检查点，操作可能仍在处理。请稍后重新核对。未自动重发。 ${outcome.reason}`
+              : `已回读检查点 ${r.steps.length} · ${r.phase === "running" ? "可继续" : phases[r.phase]}。未重发操作。${auto ? "自动推进已暂停。" : ""}`,
+            unchanged,
+          );
+          break;
+        }
+        drop = false;
         if (!auto || r.phase !== "running") break;
         // 给用户一个在两步之间暂停的机会。已在处理的单步允许完成并保存。
         await new Promise((resolve) =>
@@ -153,7 +218,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         r.steps.length < 3
       );
       if (alive.current && ticket === operation.current && !active(r))
-        await refresh();
+        await refresh(r);
     });
   }
   return (
@@ -174,7 +239,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         <button
           className="secondary"
           disabled={!!busy}
-          onClick={() => perform("刷新", refresh)}
+          onClick={() => perform("刷新", () => refresh())}
         >
           刷新任务
         </button>
@@ -244,7 +309,10 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                   key={r.id}
                   disabled={!!busy}
                   aria-pressed={selected === r.id}
-                  onClick={() => pick(r.id)}
+                  onClick={() => {
+                    simulate(null);
+                    pick(r.id);
+                  }}
                 >
                   <b>
                     订单 #{r.order.id} · {phase(r)}
@@ -333,7 +401,37 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                   </li>
                 ))}
               </ol>
-              {current.phase === "running" && (
+              {check?.message && (
+                <div className="run-result" role="status">
+                  <p>{check.message}</p>
+                  {check.blocked && (
+                    <button
+                      className="secondary"
+                      disabled={!!busy}
+                      onClick={() => verify(current)}
+                    >
+                      重新核对结果
+                    </button>
+                  )}
+                </div>
+              )}
+              {!__LOCAL__ && active(current) && !check?.blocked && (
+                <div className="run-drill">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={dropFor === current.id}
+                      disabled={!!busy}
+                      onChange={(e) =>
+                        simulate(e.target.checked ? current.id : null)
+                      }
+                    />{" "}
+                    模拟下次响应丢失
+                  </label>
+                  <small>本机保存后丢弃返回值，观察页面如何找回进度。</small>
+                </div>
+              )}
+              {!check?.blocked && current.phase === "running" && (
                 <>
                   <p>
                     已保存 {current.steps.length} / 3 步 ·{" "}
@@ -380,7 +478,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
                   <p>暂停会保留进度。终止会结束本次任务，不会取消订单。</p>
                 </>
               )}
-              {current.phase === "review" && (
+              {!check?.blocked && current.phase === "review" && (
                 <div className="run-review">
                   <b>请审批 · {action}</b>
                   <p>{consequence}</p>

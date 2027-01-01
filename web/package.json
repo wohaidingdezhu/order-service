@@ -6,6 +6,7 @@
     "build": "tsc && node build.mjs",
     "dev": "node build.mjs --local && node serve.mjs",
     "test": "node ../scripts/guide.mjs --check && node --test test/*.test.mjs",
+    "recovery": "node build.mjs --local && node test/recovery-local.mjs",
     "smoke": "node test/pages.mjs",
     "check": "tsc",
     "format": "prettier --write src test *.mjs"

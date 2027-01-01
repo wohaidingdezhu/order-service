@@ -60,6 +60,7 @@ createServer(async (req, res) => {
     const access = sessions.get(user);
     const stream = pathname === "/v2/assistant/stream" && req.method === "POST";
     const agent =
+      (req.method === "GET" && /^\/v2\/agent\/runs\/[1-9]\d*$/.test(pathname)) ||
       pathname === "/v2/agent/runs" ||
       (req.method === "POST" &&
         /^\/v2\/agent\/runs\/\d+\/(step|approve|reject|stop)$/.test(pathname));

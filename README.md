@@ -14,7 +14,7 @@
 
 **高并发实验室**　打开[热点隔离](https://wohaidingdezhu.github.io/order-service/#concurrency?case=pool)，观察 600 人抢杯子时能否单独买书。阅读[连接池排队与背压](docs/isolation.md)。在[交互页面](https://wohaidingdezhu.github.io/order-service/#concurrency)推演抢购、重复下单、Agent 推进与并发审批，对照 128 和 512 并发的[实测数据与练习](docs/concurrency.md)。
 
-**Agent 任务**　在[任务页](https://wohaidingdezhu.github.io/order-service/#agent)创建演示订单，单步执行、刷新、继续运行，再由买家决定是否批准。Pages 模拟流程。本机运行 `make dev-ai` 启用 Qwen 选择只读工具和 PostgreSQL 检查点，`make agent-test` 验证真实模型与审批。[中文实践与源码导读](docs/agent.md)。
+**Agent 任务**　在[任务页](https://wohaidingdezhu.github.io/order-service/#agent)创建演示订单，勾选「模拟下次响应丢失」，观察页面找回检查点并暂停，手动继续后由买家决定是否批准。Pages 模拟流程。本机运行 `make dev-ai` 启用 Qwen 选择只读工具和 PostgreSQL 检查点，`make agent-test` 验证真实模型与审批。[中文实践与源码导读](docs/agent.md)。
 
 **知识库实验**　在[助手页面](https://wohaidingdezhu.github.io/order-service/#assistant)问「商品列表为什么显示旧数量？」，展开原文、匹配词和分数。Pages 支持离线 BM25。本机运行 `make dev-guide` 体验 pgvector 语义检索，运行 `make guide-test` 对比三种检索方式。[阅读调用链、故障实验与 56 题评测](docs/retrieval.md)。
 
