@@ -10,6 +10,7 @@ import (
 )
 
 type Seats struct {
+	guard  breaker
 	Client *redis.Client
 	Prefix string
 }
@@ -35,6 +36,10 @@ return 1`)
 func (s *Seats) key(round string) string { return s.Prefix + ":{" + round + "}" }
 
 func (s *Seats) Reserve(ctx context.Context, round, owner string) error {
+	return s.guard.do(ctx, func() error { return s.reserve(ctx, round, owner) })
+}
+
+func (s *Seats) reserve(ctx context.Context, round, owner string) error {
 	key := s.key(round)
 	n, err := reserve.Run(ctx, s.Client, []string{key, key + ":rate:" + owner}, owner, entity.FlashQuota).Int()
 	if err != nil {

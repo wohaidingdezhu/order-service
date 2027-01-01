@@ -18,6 +18,7 @@ import (
 	"order-service/internal/infrastructure/catalog"
 	flashredis "order-service/internal/infrastructure/flash"
 	"order-service/internal/infrastructure/knowledge"
+	"order-service/internal/infrastructure/monitor"
 	"order-service/internal/infrastructure/ollama"
 	shopdb "order-service/internal/repo/persistent/checkout"
 	persistent "order-service/internal/repo/persistent/order"
@@ -105,6 +106,7 @@ func Run(ctx context.Context, args []string) error {
 		search = kb.Search
 	}
 	shopService := &checkout.Service{Repository: shop}
+	var guard monitor.Breaker
 	if os.Getenv("SHOP_FLASH") == "1" {
 		addr, url := os.Getenv("REDIS_ADDR"), os.Getenv("AMQP_URL")
 		if addr == "" || url == "" {
@@ -115,6 +117,7 @@ func Run(ctx context.Context, args []string) error {
 		}
 		seats := flashredis.New(addr, os.Getenv("REDIS_PASSWORD"), "shiwu:flash:mug:v1")
 		defer seats.Client.Close()
+		guard = seats
 		shopService.Flash = &flash.Service{Store: shop, Seats: seats}
 		// 本机单命令演示独立队列。退出时先停消费，再关闭 Redis 和数据库。
 		finished := make(chan struct{})
@@ -127,7 +130,26 @@ func Run(ctx context.Context, args []string) error {
 	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
 		shopService.Plan = ollama.Plan
 	}
-	router := v1.New(service, ready, tokens, shopService, rank, search)
+	// 监控默认关闭。Compose 只在其内部网络中开放指标端口。
+	var middleware []gin.HandlerFunc
+	if metricsAddr := os.Getenv("METRICS_ADDR"); metricsAddr != "" {
+		metrics := monitor.New(db, shopService, guard)
+		middleware = append(middleware, metrics.Middleware)
+		listener, err := net.Listen("tcp", metricsAddr)
+		if err != nil {
+			return err
+		}
+		admin := &http.Server{Handler: metrics.Handler(), ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second}
+		go func() {
+			if err := admin.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("监控监听失败", "error", err)
+			}
+		}()
+		sampled := make(chan struct{})
+		go func() { defer close(sampled); metrics.Run(worker, db) }()
+		defer func() { stop(); _ = admin.Close(); <-sampled }()
+	}
+	router := v1.New(service, ready, tokens, shopService, rank, search, middleware...)
 	srv := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 18 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	return serve(ctx, srv)

@@ -111,3 +111,10 @@ func (a *admission) releaseLocked(items []entity.Line) {
 		e = next
 	}
 }
+
+// AdmissionStats 只在读取瞬时计数时加锁，不在锁中执行采集或网络操作。
+func (s *Service) AdmissionStats() (active, waiting int) {
+	s.gate.mu.Lock()
+	defer s.gate.mu.Unlock()
+	return s.gate.active, s.gate.queue.Len()
+}

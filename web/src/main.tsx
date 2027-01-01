@@ -1,3 +1,4 @@
+import { Diagnostics } from "./Diagnostics";
 import { FlashSale } from "./FlashSale";
 import { ConcurrencyLab } from "./ConcurrencyLab";
 import { AgentDesk } from "./AgentDesk";
@@ -171,6 +172,7 @@ function App({
     name === "support" ||
     name === "assistant" ||
     name === "agent" ||
+    name === "diagnostics" ||
     name === "flash" ||
     name === "concurrency"
       ? name
@@ -238,7 +240,7 @@ function App({
       changeFilter("");
       open("");
       if (
-        /^(merchant|support|assistant|agent|flash|concurrency)(\?|$)/.test(
+        /^(merchant|support|assistant|agent|diagnostics|flash|concurrency)(\?|$)/.test(
           route,
         )
       )
@@ -381,7 +383,9 @@ function App({
                 href={"#" + id}
                 className={
                   page === id ||
-                  ((page === "concurrency" || page === "flash") &&
+                  ((page === "concurrency" ||
+                    page === "diagnostics" ||
+                    page === "flash") &&
                     id === "learn") ||
                   (desk && id === "merchant") ||
                   ((page === "assistant" || page === "agent") &&
@@ -433,6 +437,8 @@ function App({
           <Workbench key={route} role={page} params={params ?? ""} />
         ) : page === "agent" ? (
           <AgentDesk key={route} user={user} params={params} />
+        ) : page === "diagnostics" ? (
+          <Diagnostics />
         ) : page === "flash" ? (
           <FlashSale
             user={user}

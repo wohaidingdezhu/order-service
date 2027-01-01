@@ -13,6 +13,8 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make observe  启动隔离监控环境    make observe-down  停止实验'
+	@echo 'make soak  三阶段持续压测    make profile  采集 CPU 样本'
 	@echo 'make dev-flash  运行秒杀 API、Redis 和 RabbitMQ 消费者    make flash-test  验证断点补偿'
 	@echo 'make isolation-test  验证 128 人抢购、600 请求过载与普通订单隔离'
 	@echo 'make load-test  执行 5 轮隔离并发测试，WAVE_SIZE 指定并发数（2 到 512）'
@@ -176,3 +178,41 @@ flash-test: init .env.mq .env.cache
 	$(MAKE) check-flash
 check-flash:
 	@TEST_AMQP_URL="amqp://orders:$$MQ_PASSWORD@127.0.0.1:$$MQ_PORT/" TEST_REDIS_ADDR="127.0.0.1:$$REDIS_PORT" TEST_DATABASE_URL="$$DATABASE_URL" go test -count=1 -race -v -run '^TestFlash' ./integration-test
+
+# 只压测测试代码启动的环回服务，阶段之间不保留未完成请求。
+.PHONY: soak profile run-soak
+run-soak: export SOAK_SECONDS ?= 8
+soak: compose-up
+	$(MAKE) run-soak
+profile: compose-up
+	$(MAKE) run-soak PROFILING=1
+	go tool pprof -top -nodecount=12 bin/soak.test bin/soak.cpu
+run-soak:
+	@mkdir -p bin
+	@TEST_DATABASE_URL="$$DATABASE_URL" go test -v -count=1 -run '^TestSustainedCheckout$$' $(if $(PROFILING),-o bin/soak.test -cpuprofile="$(CURDIR)/bin/soak.cpu") ./integration-test
+
+# 独立临时监控栈，主机只绑定回环地址。凭证和二进制均不入库。
+.PHONY: observe start-observe observe-down
+OBSERVE = docker compose --env-file .env --env-file .env.staff --env-file .env.mq --env-file .env.cache --env-file .env.monitor -f deployments/monitor/compose.yaml
+.env.monitor:
+	@umask 077; set -eC; secret=$$(openssl rand -hex 32); echo "GRAFANA_PASSWORD=$$secret" > .env.monitor
+observe: init .env.mq .env.cache .env.monitor
+	$(MAKE) start-observe
+start-observe:
+	@case "$$HTTP_ADDR" in 127.0.0.1:*) ;; *) echo "HTTP_ADDR 必须绑定本机"; exit 1;; esac
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/metrics-api ./cmd/app
+	$(OBSERVE) up -d --wait
+	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090'
+observe-down:
+	$(OBSERVE) down
+
+.PHONY: compare run-compare
+compare: compose-up
+	$(MAKE) run-compare
+run-compare: export SOAK_SECONDS ?= 5
+run-compare:
+	@TEST_DATABASE_URL="$$DATABASE_URL" python3 scripts/compare-checkout.py
+
+.PHONY: observe-check
+observe-check:
+	python3 scripts/check-monitor.py

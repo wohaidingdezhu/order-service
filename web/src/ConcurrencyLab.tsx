@@ -84,6 +84,9 @@ export function ConcurrencyLab({ pool }: { pool: boolean }) {
         先推演一批同时到达的请求，再对照本机 Go 和 PostgreSQL
         的实测结果。模拟不会写入订单。
       </p>
+      <a className="desk-link" href="#diagnostics">
+        订单性能诊断 · 持续压测与熔断 →
+      </a>
       <div className="wave-tabs">
         {lessons.map((l, i) => (
           <button

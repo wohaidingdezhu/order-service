@@ -1,0 +1,23 @@
+groups:
+  - name: shiwu
+    rules:
+      - alert: ShiwuScrapeDown
+        expr: up{job="shiwu"} == 0
+        for: 15s
+        annotations:
+          summary: 订单服务监控端口不可用
+      - alert: FlashSampleFailed
+        expr: shiwu_flash_sample_ok == 0
+        for: 15s
+        annotations:
+          summary: 积压采样失败，请先确认数据库与连接池
+      - alert: FlashDelayed
+        expr: shiwu_flash_oldest_seconds > 30 and on(instance,job) shiwu_flash_sample_ok == 1
+        for: 6s
+        annotations:
+          summary: 存在超过一次领取租约仍未结算的秒杀申请
+      - alert: CheckoutPressure
+        expr: shiwu_checkout_waiting > 20
+        for: 15s
+        annotations:
+          summary: 建单队列持续积压

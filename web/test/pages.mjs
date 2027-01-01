@@ -137,6 +137,26 @@ try {
     await page.locator(".empty").waitFor();
     await page.getByText("学习地图", { exact: true }).click();
     await page.getByText("高并发实验室 →").click();
+    await page.getByText(/订单性能诊断 ·/).click();
+    await click("建单 P99");
+    await click("正常下单");
+    await click("请求吞吐");
+    await page.getByText("查看 3 轮明细").click();
+    assert.equal(await page.locator(".pool-samples tbody tr").count(), 3);
+    for (let i = 0; i < 4; i++) await click("模拟故障");
+    assert.deepEqual(
+      await page
+        .locator(".wave-counters")
+        .last()
+        .locator("b")
+        .allTextContents(),
+      ["3", "3", "1"],
+    );
+    await click("跳过 3 秒");
+    await click("正常申请");
+    await page.getByText("正常放行", { exact: true }).waitFor();
+    await fits();
+    await page.getByText("← 高并发实验室").click();
     await page.getByLabel("并发数").selectOption("128");
     for (const scene of ["最后一件", "重复下单", "Agent 推进", "并发审批"]) {
       await click(scene);

@@ -1,0 +1,254 @@
+[
+  {
+    "variant": "before",
+    "trial": 1,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 1227,
+        "seconds": 5.04,
+        "rps": 487.15,
+        "p50": 31.18,
+        "p95": 47.87,
+        "p99": 62.55,
+        "waiting": 4.83,
+        "connections": 7,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 783,
+        "seconds": 5.07,
+        "rps": 308.83,
+        "p50": 32.94,
+        "p95": 110.38,
+        "p99": 122.73,
+        "waiting": 4.86,
+        "connections": 7.44,
+        "locks": 29
+      },
+      {
+        "phase": "recovery",
+        "orders": 1109,
+        "seconds": 5.06,
+        "rps": 438.4,
+        "p50": 33.81,
+        "p95": 54.24,
+        "p99": 67.77,
+        "waiting": 4.64,
+        "connections": 7.17,
+        "locks": 0
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "trial": 1,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 1560,
+        "seconds": 5.03,
+        "rps": 620.39,
+        "p50": 25.51,
+        "p95": 39.77,
+        "p99": 51.71,
+        "waiting": 5.12,
+        "connections": 6.69,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 555,
+        "seconds": 5.14,
+        "rps": 216.16,
+        "p50": 42.52,
+        "p95": 190.52,
+        "p99": 307.11,
+        "waiting": 5.12,
+        "connections": 7.02,
+        "locks": 28
+      },
+      {
+        "phase": "recovery",
+        "orders": 529,
+        "seconds": 5.05,
+        "rps": 209.31,
+        "p50": 63.47,
+        "p95": 179.6,
+        "p99": 255.07,
+        "waiting": 4.91,
+        "connections": 6.86,
+        "locks": 0
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "trial": 2,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 570,
+        "seconds": 5.08,
+        "rps": 224.51,
+        "p50": 56.62,
+        "p95": 167.07,
+        "p99": 232.31,
+        "waiting": 4.97,
+        "connections": 6.76,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 639,
+        "seconds": 5.03,
+        "rps": 254.12,
+        "p50": 37.13,
+        "p95": 166.22,
+        "p99": 213.12,
+        "waiting": 5.22,
+        "connections": 7.12,
+        "locks": 28
+      },
+      {
+        "phase": "recovery",
+        "orders": 2022,
+        "seconds": 5.02,
+        "rps": 805.62,
+        "p50": 19.67,
+        "p95": 30.93,
+        "p99": 37.39,
+        "waiting": 5.12,
+        "connections": 6.67,
+        "locks": 0
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "trial": 2,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 1353,
+        "seconds": 5.02,
+        "rps": 538.67,
+        "p50": 27.87,
+        "p95": 44.28,
+        "p99": 53.36,
+        "waiting": 4.8,
+        "connections": 7,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 765,
+        "seconds": 5.05,
+        "rps": 303.26,
+        "p50": 33.52,
+        "p95": 112.93,
+        "p99": 124.18,
+        "waiting": 4.97,
+        "connections": 7.35,
+        "locks": 29
+      },
+      {
+        "phase": "recovery",
+        "orders": 1285,
+        "seconds": 5.03,
+        "rps": 511.08,
+        "p50": 30.36,
+        "p95": 45.45,
+        "p99": 54.58,
+        "waiting": 4.84,
+        "connections": 6.94,
+        "locks": 0
+      }
+    ]
+  },
+  {
+    "variant": "before",
+    "trial": 3,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 1308,
+        "seconds": 5.05,
+        "rps": 518.03,
+        "p50": 28.55,
+        "p95": 44.9,
+        "p99": 61.61,
+        "waiting": 4.6,
+        "connections": 7.24,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 771,
+        "seconds": 5.04,
+        "rps": 306.23,
+        "p50": 33.03,
+        "p95": 112.45,
+        "p99": 135.67,
+        "waiting": 4.9,
+        "connections": 7.41,
+        "locks": 29
+      },
+      {
+        "phase": "recovery",
+        "orders": 1318,
+        "seconds": 5.06,
+        "rps": 521.45,
+        "p50": 30.27,
+        "p95": 45.55,
+        "p99": 58.14,
+        "waiting": 5.02,
+        "connections": 6.8,
+        "locks": 0
+      }
+    ]
+  },
+  {
+    "variant": "after",
+    "trial": 3,
+    "stages": [
+      {
+        "phase": "normal",
+        "orders": 1807,
+        "seconds": 5.02,
+        "rps": 720.1,
+        "p50": 22.09,
+        "p95": 35.38,
+        "p99": 48.39,
+        "waiting": 5.28,
+        "connections": 6.54,
+        "locks": 0
+      },
+      {
+        "phase": "locked",
+        "orders": 1054,
+        "seconds": 5.08,
+        "rps": 414.75,
+        "p50": 24.32,
+        "p95": 97.97,
+        "p99": 105.58,
+        "waiting": 5.07,
+        "connections": 7.21,
+        "locks": 30
+      },
+      {
+        "phase": "recovery",
+        "orders": 1007,
+        "seconds": 5.16,
+        "rps": 390.29,
+        "p50": 28.9,
+        "p95": 128.11,
+        "p99": 189.8,
+        "waiting": 5.11,
+        "connections": 6.57,
+        "locks": 0
+      }
+    ]
+  }
+]

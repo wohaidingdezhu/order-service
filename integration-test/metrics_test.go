@@ -1,0 +1,76 @@
+package integration_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	v1 "order-service/internal/controller/restapi/v1"
+	"order-service/internal/infrastructure/monitor"
+	shopdb "order-service/internal/repo/persistent/checkout"
+	persistent "order-service/internal/repo/persistent/order"
+	"order-service/internal/usecase/checkout"
+	"order-service/internal/usecase/order"
+)
+
+type sampleBreaker struct{}
+
+func (sampleBreaker) BreakerStats() (bool, uint64) { return true, 7 }
+
+func TestMonitorIsolation(t *testing.T) {
+	l := setup(t)
+	store := shopdb.Store{DB: l.db}
+	shop := &checkout.Service{Repository: store}
+	m := monitor.New(l.db, shop, sampleBreaker{})
+	l.router = v1.New(order.New(persistent.New(l.db)), l.db.Ping, accounts, shop, nil, nil, m.Middleware)
+	l.login(t)
+	expect(t, l.checkout("a", "", "private-key", basket), 201)
+	expect(t, l.checkout("a", "/93838383/cancel", "", ""), 404)
+	expect(t, l.auth("GET", "orders?status=private-query", l.access["a"]), 400)
+	for _, path := range []string{"/metrics", "/debug/pprof/", "/private-id"} {
+		w := httptest.NewRecorder()
+		l.router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		expect(t, w, 404)
+	}
+	ctx := t.Context()
+	claim, err := store.EnqueueFlash(ctx, "test-round", "private-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Sample(ctx, l.db)
+	read := func() string {
+		r := httptest.NewRecorder()
+		m.Handler().ServeHTTP(r, httptest.NewRequest("GET", "/metrics", nil))
+		return string(expect(t, r, 200))
+	}
+	check := func(body string, values ...string) {
+		t.Helper()
+		for _, s := range values {
+			if !strings.Contains(body, s) {
+				t.Errorf("指标缺失 %q", s)
+			}
+		}
+	}
+	body := read()
+	check(body, `shiwu_http_requests_total{code="404",method="POST",route="/v2/orders/:id/cancel"} 1`, `route="unmatched"`, "shiwu_flash_queued 1", "shiwu_flash_sample_ok 1", "shiwu_flash_breaker_open 1", "shiwu_flash_short_circuits_total 7", "shiwu_db_limit 12", "shiwu_http_inflight 0", "shiwu_http_duration_seconds_bucket")
+	for _, secret := range []string{"93838383", "private-user", "private-key", "private-query", "private-id", l.access["a"]} {
+		if strings.Contains(body, secret) {
+			t.Fatal("指标含动态标识或凭证")
+		}
+	}
+	bad, cancel := context.WithCancel(ctx)
+	cancel()
+	m.Sample(bad, l.db)
+	check(read(), "shiwu_flash_sample_ok 0", "shiwu_flash_queued 1")
+	if _, err := store.FinishFlash(ctx, claim.ID); err != nil {
+		t.Fatal(err)
+	}
+	m.Sample(ctx, l.db)
+	check(read(), "shiwu_flash_sample_ok 1", "shiwu_flash_queued 0", "shiwu_flash_unsettled 1")
+	if err := store.SettleFlash(ctx, claim.ID); err != nil {
+		t.Fatal(err)
+	}
+	m.Sample(ctx, l.db)
+	check(read(), "shiwu_flash_unsettled 0", "shiwu_flash_oldest_seconds 0")
+}

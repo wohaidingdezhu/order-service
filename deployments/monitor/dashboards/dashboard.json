@@ -1,0 +1,499 @@
+{
+  "uid": "shiwu-orders",
+  "title": "拾物商店 · 订单与秒杀监控",
+  "editable": false,
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "业务请求 · 每秒响应数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (code) (rate(shiwu_http_requests_total{route!~\"/livez|/readyz\"}[1m]))",
+          "legendFormat": "HTTP {{code}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "请求延迟 · P95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le,method,route) (rate(shiwu_http_duration_seconds_bucket{route!~\"/livez|/readyz\"}[1m])))",
+          "legendFormat": "{{method}} {{route}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "普通下单 · 排队和执行",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_checkout_waiting",
+          "legendFormat": "等待名额",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "shiwu_checkout_active",
+          "legendFormat": "已获名额",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "shiwu_http_inflight",
+          "legendFormat": "全部在途 HTTP",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "PostgreSQL · 连接池",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_db_acquired",
+          "legendFormat": "已借出",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "shiwu_db_limit",
+          "legendFormat": "上限",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "秒杀 · 未结算申请",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_flash_queued and on(instance,job) shiwu_flash_sample_ok == 1",
+          "legendFormat": "尚未建单",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "shiwu_flash_unsettled and on(instance,job) shiwu_flash_sample_ok == 1",
+          "legendFormat": "待同步 Redis",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "秒杀 · 最老未结算申请",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_flash_oldest_seconds and on(instance,job) shiwu_flash_sample_ok == 1",
+          "legendFormat": "等待时长",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Redis · 熔断和快速拒绝",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "shiwu_flash_breaker_open",
+          "legendFormat": "熔断状态 · 1 限制预占",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "increase(shiwu_flash_short_circuits_total[1m])",
+          "legendFormat": "近一分钟快速拒绝估计",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "采集健康 · 1 为正常",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "up{job=\"shiwu\"}",
+          "legendFormat": "服务可达",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        },
+        {
+          "expr": "shiwu_flash_sample_ok",
+          "legendFormat": "积压样本有效",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "PostgreSQL · 每秒累计等连接时间",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "rate(shiwu_db_wait_seconds_total[1m])",
+          "legendFormat": "空池等待",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Go · 协程数",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shiwu-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "expr": "go_goroutines",
+          "legendFormat": "goroutine",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shiwu-prom"
+          }
+        }
+      ]
+    }
+  ]
+}

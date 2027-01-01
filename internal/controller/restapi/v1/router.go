@@ -21,8 +21,9 @@ import (
 type handler struct{ service *order.Service }
 
 // New 接受由启动层验证过的演示凭证。请求体不能指定或更改用户身份。
-func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service, rank assistant.Rank, search assistant.Search) http.Handler {
+func New(service *order.Service, ping func(context.Context) error, tokens map[string]string, shop *checkout.Service, rank assistant.Rank, search assistant.Search, middleware ...gin.HandlerFunc) http.Handler {
 	router := gin.New()
+	router.Use(middleware...)
 	router.Use(observe, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
 		slog.Error("panic recovered", "request_id", c.GetString("request_id"))
 		fail(c, 500, "internal_error", "服务异常")
