@@ -125,3 +125,33 @@ func TestGlobalCapacityAndCancellation(t *testing.T) {
 		checkEmpty(t, &a)
 	})
 }
+
+// 同时归还两种满额商品时，两个只买单品的人都应被唤醒。只看全局减一会漏掉其中一个。
+func TestMixedReleaseWakesTwo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var a admission
+		both := lines("BOOK", "MUG")
+		occupy(t, &a, both, maxPerSKU)
+		book, mug := lines("BOOK"), lines("MUG")
+		done := make(chan error, 2)
+		go func() { done <- a.enter(t.Context(), book) }()
+		go func() { done <- a.enter(t.Context(), mug) }()
+		synctest.Wait()
+		a.leave(both)
+		synctest.Wait()
+		if len(done) != 2 || a.queue.Len() != 0 {
+			t.Fatal("两张单品票应同时获准")
+		}
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.leave(book)
+		a.leave(mug)
+		for range maxPerSKU - 1 {
+			a.leave(both)
+		}
+		checkEmpty(t, &a)
+	})
+}

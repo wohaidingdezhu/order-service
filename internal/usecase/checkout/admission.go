@@ -95,22 +95,36 @@ func (a *admission) leave(items []entity.Line) {
 }
 
 func (a *admission) releaseLocked(items []entity.Line) {
+	// 入队时每张票都缺少至少一个名额。只有从“已满”变为“有空位”的限额，
+	// 才可能使等待者就绪。每个这样的 SKU 本次只腾出一份，得到放行数量的上界。
+	grants := 0
 	a.active--
 	for _, item := range items {
-		a.bySKU[item.SKU]--
-		if a.bySKU[item.SKU] == 0 {
-			delete(a.bySKU, item.SKU)
+		remaining := a.bySKU[item.SKU] - 1
+		if remaining == maxPerSKU-1 {
+			grants++
 		}
+		if remaining == 0 {
+			delete(a.bySKU, item.SKU)
+		} else {
+			a.bySKU[item.SKU] = remaining
+		}
+	}
+	// 若之前全局已满，即使没有 SKU 满额，也可能有一张票只在等全局名额。
+	if a.active == maxActive-1 {
+		grants = 1
 	}
 	// 按到达顺序找能立即执行的请求，跳过仍被热销商品挡住的购物车。
 	// 一次归还多个 SKU 可能使多笔订单就绪，只唤醒已获得名额的请求。
-	for e := a.queue.Front(); e != nil && a.active < maxActive; {
+	for e := a.queue.Front(); e != nil && grants > 0 && a.active < maxActive; {
 		// Remove 会断开当前节点与链表的联系，必须提前保存下一项。
 		next := e.Next()
 		t := e.Value.(*ticket)
 		if a.reserve(t.items) {
 			a.queue.Remove(e)
 			close(t.ready)
+			// 一张多商品票可能消耗多个刚释放的名额。只扣一次会多检查，但不会漏唤醒。
+			grants--
 		}
 		e = next
 	}

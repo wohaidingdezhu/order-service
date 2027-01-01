@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo "make queue-bench  测量不同队列长度下的名额归还和补票开销"
 	@echo "make go-lab  核心示例与并发测试    make go-bench  对比内存分配"
 	@echo 'make observe  启动隔离监控环境    make observe-down  停止实验'
 	@echo 'make soak  三阶段持续压测    make profile  采集 CPU 样本'
@@ -232,3 +233,7 @@ go-trace:
 	go test -count=50 -run '^TestSharedBasket$$' -trace="$(CURDIR)/bin/checkout.trace" ./internal/usecase/checkout
 	go tool trace -pprof=sched bin/checkout.trace > bin/scheduler.pprof
 	go tool pprof -top -nodecount=8 bin/scheduler.pprof
+
+.PHONY: queue-bench
+queue-bench:
+	go test -run '^$$' -bench '^BenchmarkAdmissionRelease$$' -count=5 -benchtime=350ms -benchmem ./internal/usecase/checkout
