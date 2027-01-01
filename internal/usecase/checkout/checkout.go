@@ -13,6 +13,8 @@ import (
 	"order-service/internal/usecase/inflight"
 )
 
+// Repository 由消费方声明。生产环境传入 PostgreSQL Store，单元测试可以传入内存替身。
+// Go 按方法集判断是否实现接口，无需在 Store 上声明 implements。
 type Repository interface {
 	agent.Store
 	PendingSummary(context.Context, string) (int64, int64, error)
@@ -28,6 +30,7 @@ type placement struct {
 	items              [20]entity.Line
 }
 
+// Service 内含互斥锁，开始使用后不能复制。各请求通过同一指针共享准入队列和在途表。
 type Service struct {
 	Flash      *flash.Service
 	gate       admission
@@ -46,6 +49,9 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 	if !keyPattern.MatchString(key) || len(b.Items) == 0 || len(b.Items) > 20 || (b.Coupon != "" && b.Coupon != "SAVE10") {
 		return entity.Checkout{}, false, entity.ErrInvalid
 	}
+	// Basket 按值传参只复制切片头。直接排序会改写调用者的底层数组，并发重试会产生数据竞争。
+	// Line 只含 string 和 int，浅拷贝即可隔离。若以后加入可变嵌套切片，需要重新检查。
+	b.Items = slices.Clone(b.Items)
 	// 统一按 SKU 排序，避免甲先锁 A 再锁 B、乙先锁 B 再锁 A。
 	slices.SortFunc(b.Items, func(a, b entity.Line) int { return strings.Compare(a.SKU, b.SKU) })
 	for i, item := range b.Items {
@@ -54,6 +60,8 @@ func (s *Service) Place(ctx context.Context, actor entity.Actor, key string, b e
 		}
 	}
 	id := placement{owner: actor.ID, key: key, coupon: b.Coupon}
+	// 切片不能直接用作 map 的键。将最多 20 行复制进可比较的定长数组，
+	// 让顺序不同但内容相同的重试命中同一条在途记录。
 	copy(id.items[:], b.Items)
 	var created bool
 	order, leader, err := s.pending.Do(ctx, id, func() (entity.Checkout, error) {
