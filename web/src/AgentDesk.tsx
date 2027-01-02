@@ -293,7 +293,9 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         </p>
         <p>
           本机后台商店可用 <code>make shop-backup</code> 导出备份，用{" "}
-          <code>make shop-verify</code> 在隔离库试恢复。
+          <code>make shop-verify</code> 在隔离库试恢复。需要加密时，首次运行{" "}
+          <code>make shop-vault-init</code>，再用{" "}
+          <code>make shop-vault-backup</code> 备份并验证。默认只保存在本机。
           <a
             href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/persistence.md"
             target="_blank"

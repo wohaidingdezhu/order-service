@@ -68,3 +68,69 @@ make shop-status
 ```
 
 恢复先在临时实例验证归档，再写入新卷并复核。已有数据库、同名卷或无法验证的归档都会阻止覆盖。遇到「原数据卷缺失」时先核对 Docker 上下文和卷名。不要删除本地标记、修改密码或重建空库来消除报错。
+
+## 加密快照与异地备份
+
+**先分清两件事。** PostgreSQL 数据卷解决重建容器后找回数据的问题。如果电脑损坏，本机卷和同一台电脑上的备份可能一起丢失。只有将归档保存到另一处可独立访问的存储，并保管好解密密码，才能在新机器上恢复。
+
+[备份脚本](../scripts/shop_vault.py)调用 restic 客户端。一次快照包含整份 PostgreSQL 归档，涵盖所有买家的订单和 Agent 任务。命令只在本机终端使用，Web API 不提供导出入口。
+
+```text
+pg_dump → 核查关键表 → restic 加密并创建快照 → 本机仓库或私有 S3
+                                                 ↓ 按本次完整编号取回
+上次成功记录 ← 临时 PostgreSQL 恢复 ← 表目录核查 ← 解密后逐字节比较
+```
+
+### 在本机体验两个版本
+
+```bash
+make shop-vault-init     # 新仓库只执行一次
+make shop-vault-backup   # 创建快照并自动回读、比较、恢复
+make shop-vault-list     # 每行给出时间和完整快照编号
+make shop-status         # 查看这台机器最近一次备份并验证通过的时间
+```
+
+默认仓库在 `.local/vault/repository/`，备份容器禁用网络。密码文件为 `.local/vault/local.password`。请将其单独保存到可信密码管理器，避免将密码和仓库放在一起共享。已经初始化过的仓库直接使用 backup，无需重复 init。
+
+**练习**　先备份一项待审批任务，再在商店中改变任务状态，重新备份。用第一条快照的完整编号执行下面的命令，确认取回的是旧版本，在线任务仍为新状态。直接执行 fetch 会留下私有明文归档，只想检查新备份时执行 backup 即可。
+
+```bash
+make shop-vault-fetch SNAPSHOT=替换为完整的64位编号
+```
+
+fetch 会把通过隔离恢复的文件保存在 `.local/pg-backups/`。若需灾后恢复，在没有旧容器和数据卷的新环境里按上节执行 `make shop-restore BACKUP=取回的归档路径`。请勿为演练删除现有库。已有明文备份不会因创建加密快照而被加密或删除。
+
+### 接入独立的 S3 兼容存储
+
+先准备私有桶、该项目独占的目录和限定权限的访问凭证。仓库格式及端点可参考 [restic 的 S3 配置](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html#amazon-s3)。请勿将凭证粘贴到聊天、网页、命令行参数或版本库中。
+
+```bash
+umask 077
+mkdir -p .local/vault
+touch .local/vault/s3.json
+chmod 600 .local/vault/s3.json
+```
+
+用本机编辑器填写这个文件。示例域名不可用。按服务商要求填写 region，临时凭证还可添加 session_token。
+
+```json
+{
+  "repository": "s3:https://objects.example.invalid/private-bucket/shiwu",
+  "region": "us-east-1",
+  "access_key": "REPLACE_LOCALLY",
+  "secret_key": "REPLACE_LOCALLY"
+}
+```
+
+```bash
+make shop-vault-init VAULT=s3       # 仅用于新仓库
+make shop-vault-backup VAULT=s3     # 上传整库的加密快照并从远端回读验证
+make shop-vault-list VAULT=s3
+make shop-vault-fetch VAULT=s3 SNAPSHOT=替换为完整的64位编号
+```
+
+- 第一次初始化会生成独立的 `.local/vault/s3.password`。请立即安全地另存一份。新机器连接已有仓库时，用原密码文件和新的有效访问凭证，设置权限为 600，直接执行 list 和 fetch。仅有桶的访问凭证无法解密归档。
+- 仅在可信主机和 Docker 环境中执行。临时 restic 容器通过环境变量读取 S3 凭证，Docker 管理员可访问。密码文件只读挂载。远端命令要求 HTTPS，不会在配置缺失时退回本地。
+- 备份按需执行。上传和回读是两次操作，可能产生存储与流量费用。脚本不自动定时、不清理历史版本。备份期间需要容纳两份临时明文归档和一份临时恢复库，异常断电后注意检查私有暂存目录。
+- 快照出现在列表中仅表示已写入。只有同一编号回读、内容比对及隔离恢复都成功，才更新本机对应目标的验证时间。状态记录只反映上次执行情况，不能证明远端目前可用。更换存储目标后应重新验证。
+- `make shop-vault-test` 会启动隔离的 S3Mock 和 PostgreSQL，使用虚构订单验证快照读写、密码错误、归档损坏、内容不匹配和缺失快照。该测试不使用真实云账户，实际服务商的网络、权限和费用需要单独核对。

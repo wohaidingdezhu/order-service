@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make shop-vault-init / shop-vault-backup / shop-vault-list / shop-vault-fetch  加密备份，默认仅本机，VAULT=s3 指定远端'
 	@echo 'make shop-backup  导出私有备份    make shop-verify  在独立数据库验证恢复'
 	@echo 'make shop  后台启动 React、Go、Qwen 与监控    make shop-status  检查本机服务'
 	@echo 'make observe-ai  后台商店接入本机 Qwen、Prometheus、Grafana 和 Jaeger'
@@ -215,6 +216,11 @@ shop: shop-assets model-up .env.mq .env.cache .env.monitor
 .PHONY: shop-backup shop-verify shop-restore shop-restart-test
 shop-restart-test:
 	@GIN_MODE=release TEST_SHOP_RESTART=1 go test -race -count=1 -v -run '^TestShopPersistence$$' ./integration-test
+.PHONY: shop-vault-init shop-vault-backup shop-vault-list shop-vault-fetch shop-vault-test
+shop-vault-init shop-vault-backup shop-vault-list shop-vault-fetch:
+	@python3 -B scripts/shop_vault.py $(@:shop-vault-%=%)
+shop-vault-test:
+	@python3 -B scripts/test_shop_vault.py
 shop-backup:
 	@python3 scripts/shop_db.py backup
 shop-restore:
@@ -223,6 +229,7 @@ shop-verify:
 	@python3 scripts/shop_db.py verify
 shop-status:
 	@python3 scripts/shop_db.py status
+	@python3 -B scripts/shop_vault.py status
 	@node web/shop-status.mjs
 shop-web-stop:
 	docker compose $(OBSERVE_ARGS) $(SHOP_FILES) stop shopweb

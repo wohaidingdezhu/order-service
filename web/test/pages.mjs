@@ -259,6 +259,7 @@ try {
     const persistence = page.getByText("重启后怎样找回任务？", { exact: true });
     await persistence.click();
     await page.getByText("make shop-verify", { exact: true }).waitFor();
+    await page.getByText("make shop-vault-backup", { exact: true }).waitFor();
     await fits();
     await persistence.click();
     const replay = page.getByText("查看 Qwen 实测回放", { exact: true });

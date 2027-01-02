@@ -44,25 +44,30 @@ def storage():
     return "persistent"
 
 
-def dump():
-    BACKUPS.mkdir(exist_ok=True, mode=0o700)
+def validate_archive(container, archive):
+    with archive.open("rb") as src:
+        listing = docker("exec", "-i", container, "pg_restore", "--list", stdin=src)
+    for table in ("orders", "checkouts", "agent_runs", "inventory_log", "order_outbox"):
+        check(b"TABLE DATA public " + table.encode() + b" " in listing, "备份目录缺少业务表")
+
+
+def dump(directory=BACKUPS, container=DB):
+    directory.mkdir(exist_ok=True, mode=0o700)
     name = datetime.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
-    target = BACKUPS / (name + ".dump")
+    target = directory / (name + ".dump")
     partial = target.with_suffix(".partial")
     try:
         with partial.open("xb") as out:
-            docker("exec", DB, "pg_dump", "-Fc", "--no-owner", "--no-acl", "-U", "orders",
+            docker("exec", container, "pg_dump", "-Fc", "--no-owner", "--no-acl", "-U", "orders",
                    "-d", "orders", stdout=out)
             out.flush()
             os.fsync(out.fileno())
-        with partial.open("rb") as src:
-            listing = docker("exec", "-i", DB, "pg_restore", "--list", stdin=src)
-        for table in ("orders", "checkouts", "agent_runs", "inventory_log", "order_outbox"):
-            check(b"TABLE DATA public " + table.encode() + b" " in listing, "备份目录缺少业务表")
+        validate_archive(container, partial)
         partial.rename(target)
     finally:
         partial.unlink(missing_ok=True)
-    print("已保存私有备份", target, flush=True)
+    if directory == BACKUPS:
+        print("已保存私有备份", target, flush=True)
     return target
 
 
@@ -201,11 +206,17 @@ def prepare(compose):
         raise
 
 
-def main():
+@contextlib.contextmanager
+def shop_lock():
     os.umask(0o077)
     Path(".local").mkdir(exist_ok=True)
     with Path(".local/shop-db.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def main():
+    with shop_lock():
         command = sys.argv[1]
         if command == "up":
             prepare(sys.argv[2:])

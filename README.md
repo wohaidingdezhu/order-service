@@ -129,6 +129,7 @@ Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社�
 | make format | 格式化 Go 源码 |
 | make check | go vet、单元测试与竞态检测、编译、格式检查。未设置 TEST_DATABASE_URL 时跳过数据库用例 |
 | make shop-backup / shop-verify | 导出本机数据库并在隔离库验证恢复 |
+| make shop-vault-init / shop-vault-backup / shop-vault-list / shop-vault-fetch | [加密快照与 S3 恢复演练](docs/persistence.md#加密快照与异地备份)，默认仅在本机执行 |
 | make shop-restart-test | 在专属测试卷中两次替换 PostgreSQL 容器，验证订单和审批断点 |
 | make integration | 启动本机独立数据库并执行真实 PostgreSQL 集成测试，生成 coverage.out |
 | make integration-all | 联合运行 PostgreSQL、Redis 和 RabbitMQ 集成测试，统计 internal 和 migrations 的语句覆盖率 |
