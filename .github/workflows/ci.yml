@@ -25,6 +25,8 @@ jobs:
         run: make check
       - name: PostgreSQL, RabbitMQ and Redis integration
         run: make integration-all
+      - name: Recreate PostgreSQL twice and resume Agent checkpoints
+        run: make shop-restart-test
       - name: Stop test services
         if: always() && hashFiles('.env') != ''
         run: make compose-down

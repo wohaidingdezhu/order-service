@@ -1,4 +1,4 @@
-"""只操作 make observe 的临时商店。生成可展示的相对耗时，不保存原始追踪内容。"""
+"""只操作 make observe 的后台商店。生成可展示的相对耗时，不保存原始追踪内容。"""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -71,7 +71,7 @@ def snapshot(spans):
 def main():
     # 限定端口和 Compose 实例，避免在日常开发库制造演示订单。
     port = subprocess.check_output(["docker", "port", "shiwu-monitor-api-1", "18080/tcp"], text=True)
-    check(port.strip() == "127.0.0.1:18080", "请先用 make observe 启动本机临时环境")
+    check(port.strip() == "127.0.0.1:18080", "请先用 make observe 启动本机后台商店")
     login, trace_id = post("/v2/session", os.environ["ALICE_TOKEN"], {})
     check(trace_id is None, "登录请求不应进入采集")
     token = login["access_token"]
@@ -89,7 +89,7 @@ def main():
 
         stock = query("BEGIN; SET LOCAL idle_in_transaction_session_timeout='6s'; "
                       "SELECT stock FROM products WHERE sku='GO-MUG' FOR UPDATE;")
-        check(stock.isdigit() and int(stock) > 0, "临时商店缺少咖啡杯库存")
+        check(stock.isdigit() and int(stock) > 0, "后台商店缺少咖啡杯库存")
         future = pool.submit(post, "/v2/orders", token,
                              {"items": [{"sku": "GO-MUG", "quantity": 1}]},
                              "trace-" + secrets.token_hex(12))

@@ -11,7 +11,7 @@ make shop
 make shop-status
 ```
 
-打开[本机 Agent](http://127.0.0.1:5177/#agent)。看到「Go 在线」「数据库就绪」「已检测到 Qwen」后，去商店下一笔演示订单，再点「交给 Agent 分析」。可以关闭启动终端。Docker 停止或电脑重启后，确认 Docker 已就绪，再执行 `make shop`。数据库使用临时存储，如果数据库容器停止或重建，本次实验数据会丢失。需要跨数据库重启保留数据时，使用下面第二次实验的开发环境。
+打开[本机 Agent](http://127.0.0.1:5177/#agent)。看到「Go 在线」「数据库就绪」「已检测到 Qwen」后，去商店下一笔演示订单，再点「交给 Agent 分析」。可以关闭启动终端。Docker 停止或电脑重启后，确认 Docker 已就绪，再执行 `make shop`。订单和 Agent 检查点使用独立数据卷，重启后切回同一买家并刷新任务。旧内存库升级前请保持运行，直接执行 `make shop` 完成迁移。[备份与重建演练](persistence.md)。
 
 | 现象 | 检查与处理 |
 | --- | --- |
@@ -25,7 +25,7 @@ make shop-status
 
 **动手验证**　先运行 `make shop-web-stop` 单独停止前端，再执行 `make shop`，确认同一笔订单和已保存的步骤仍在。重新打开页面不会批准任务。已安装 Chrome 时，可以在 web 目录用 `npm run status` 演练四种故障，用 `npm run recovery -- --shop --model` 创建并取消一笔隔离测试订单。前端后台模式与开发模式共用 5177，切换前先停止对应服务。
 
-**结束实验**　仅想关闭网页服务时运行 `make shop-web-stop`。确认不需要临时数据后，运行 `make observe-down` 停止整个监控商店并清空临时库。准备模型时启动的开发模型容器可以用 `docker compose stop model` 单独停止，模型文件保留。所有演示端口只应绑定本机。
+**结束实验**　仅想关闭网页服务时运行 `make shop-web-stop`。运行 `make observe-down` 停止整个监控商店，保留订单库。准备模型时启动的开发模型容器可以用 `docker compose stop model` 单独停止，模型文件保留。所有演示端口只应绑定本机。
 
 ## 第一次实验 · 让流程中断一次
 
@@ -39,7 +39,7 @@ make shop-status
 
 ## 第二次实验 · 看模型如何选择工具
 
-本节使用独立开发数据库。若正在运行后台商店，可直接在其中练习工具选择。需要切换环境时，先阅读上面的停止说明，避免端口冲突和临时数据丢失。
+本节使用独立开发数据库。若正在运行后台商店，可直接在其中练习工具选择。需要切换环境时，先阅读上面的停止说明，避免端口冲突。两个环境使用不同的数据库。
 
 在项目根目录运行下面的命令。首次需要 Docker 下载 Ollama 镜像和 Qwen2.5 0.5B 权重。
 
@@ -83,7 +83,7 @@ npm run dev
 3. [任务仓储](../internal/repo/persistent/checkout/agent.go)把每步的 `inference` 随已有 JSON 检查点一起写入。旧数据无需补零。[React 用量组件](../web/src/AgentUsage.tsx)每次从已保存步骤重新求和，重复刷新不会累加。
 4. [监控实现](../internal/infrastructure/monitor/agent.go)记录所有规划尝试。已取消、未提交或后续校验失败的推理也可能消耗资源，因此服务总量可以大于任务详情里的数字。普通规则步骤、买家审批和重复回读都不会发起新推理。
 
-**在临时商店动手**　先停止占用相同端口的开发服务器。首次准备需要 Go、Docker Compose、Node.js、Python 3 和 Chrome。模型缓存复用开发环境的 Docker 数据卷，监控栈内只读挂载模型目录。只对任务规划启用 Qwen，普通助手的资料重排仍由 `make dev-ai` 单独启用。
+**在后台商店动手**　先停止占用相同端口的开发服务器。首次准备需要 Go、Docker Compose、Node.js、Python 3 和 Chrome。模型缓存复用开发环境的 Docker 数据卷，监控栈内只读挂载模型目录。只对任务规划启用 Qwen，普通助手的资料重排仍由 `make dev-ai` 单独启用。
 
 ```bash
 # 项目根目录，首次准备前端依赖
@@ -100,7 +100,7 @@ make observe-check
 
 在[本机商店](http://127.0.0.1:5177/)下单后点「交给 Agent 分析」，单步推进，查看「本机 Qwen」与输入、输出用量。在 [Grafana](http://127.0.0.1:13000/d/shiwu-orders) 底部查看四张 Agent 面板，在 Jaeger 的 `agent.plan` 跨度查看 `agent.plan_result` 与可用的 Token 计数。运行浏览器自动核对时请保持其他 Agent 任务空闲，脚本会比较本次请求前后的计数增量。
 
-实验结束后先用 Ctrl+C 停止前端，运行 `make observe-down` 清空临时商店。若开发栈也只供本次实验使用，再用 `make compose-down` 停止开发模型和数据库，保留模型缓存。常见误区是把工具选择合法视为回答准确，另一个[资料排序实验](assistant.md)中 Qwen 曾把退款后积分问题归入退款流程。
+实验结束后先用 Ctrl+C 停止前端，运行 `make observe-down` 停止后台商店并保留订单库。若开发栈也只供本次实验使用，再用 `make compose-down` 停止开发模型和数据库，保留模型缓存。常见误区是把工具选择合法视为回答准确，另一个[资料排序实验](assistant.md)中 Qwen 曾把退款后积分问题归入退款流程。
 
 ## 第三次实验 · 审批成功了，浏览器却断网了
 
@@ -124,7 +124,7 @@ React 暂停推进 → GET /v2/agent/runs/7 → Gin 取会话中的买家编号
 
 [前端恢复逻辑](../web/src/recovery.mjs)每次提交失败只自动回读一次。已知任务号的单步、终止、批准、拒绝都走这条路径。创建任务时若未收到任务号，请点「刷新任务」查找已有任务。同一买家、同一订单的活动任务会被复用。页面保护负责减少误操作，数据库的版本校验、行锁和幂等仍然必需。
 
-**本机复现**　准备好 Docker、Go、Node.js 和 Chrome。也可以用环境变量 `CHROME_PATH` 指向已有的 Chromium。保持 5177 端口空闲，在仓库根目录运行。脚本只针对临时商店刚创建的订单，临时数据库在停止监控环境时清空。
+**本机复现**　准备好 Docker、Go、Node.js 和 Chrome。也可以用环境变量 `CHROME_PATH` 指向已有的 Chromium。保持 5177 端口空闲，在仓库根目录运行。脚本只针对后台商店刚创建的订单，测试订单会作为历史记录保留。
 
 ```bash
 make observe

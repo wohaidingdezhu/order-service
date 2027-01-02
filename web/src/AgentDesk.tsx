@@ -267,7 +267,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
           <details className="agent-start">
             <summary>如何在本机启动真实 Agent</summary>
             <p>
-              准备 Go、Docker Compose 和 Node.js，在订单项目根目录运行{" "}
+              准备 Go、Docker Compose、Python 3 和 Node.js，在订单项目根目录运行{" "}
               <code>make shop</code>。首次启动会下载模型。
             </p>
             <p>
@@ -275,11 +275,35 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
               Go、数据库和 Qwen。提交演示订单后，点「交给 Agent 分析」。
             </p>
             <p>
-              关闭终端后服务继续运行。临时数据库在停止监控栈时会清空。此公开页面只运行浏览器模拟。
+              后台商店把订单和 Agent 检查点保存在 PostgreSQL
+              独立数据卷中。重建容器后可从上一步继续，等待审批的任务仍需手动确认。此公开页面只在浏览器保存模拟数据。
             </p>
           </details>
         </>
       )}
+      <details className="agent-start">
+        <summary>重启后怎样找回任务？</summary>
+        <p>
+          {__LOCAL__
+            ? "进入原买家账号，刷新任务，按任务号核对检查点。未完成的任务全部列出，历史列表显示最近十条。"
+            : "演示进度只保存在当前浏览器。切回原演示账号并刷新页面即可查看，清除站点数据会删除模拟进度。"}
+        </p>
+        <p>
+          已保存的工具结果会保留。分析中的任务需手动继续，待审批的任务不会自动执行。订单过期时，系统会重新核对并阻止过时的操作。
+        </p>
+        <p>
+          本机后台商店可用 <code>make shop-backup</code> 导出备份，用{" "}
+          <code>make shop-verify</code> 在隔离库试恢复。
+          <a
+            href="https://github.com/wohaidingdezhu/order-service/blob/main/docs/persistence.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {" "}
+            查看存储与恢复实验 ↗
+          </a>
+        </p>
+      </details>
       {error && <p role="alert">{error}</p>}
       <div className="run-grid">
         <aside>

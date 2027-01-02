@@ -13,9 +13,10 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make shop-backup  导出私有备份    make shop-verify  在独立数据库验证恢复'
 	@echo 'make shop  后台启动 React、Go、Qwen 与监控    make shop-status  检查本机服务'
-	@echo 'make observe-ai  临时商店接入本机 Qwen、Prometheus、Grafana 和 Jaeger'
-	@echo 'make trace-check  在 make observe 启动的临时商店演练行锁和审批重放'
+	@echo 'make observe-ai  后台商店接入本机 Qwen、Prometheus、Grafana 和 Jaeger'
+	@echo 'make trace-check  在 make observe 启动的后台商店演练行锁和审批重放'
 	@echo "make queue-bench  测量不同队列长度下的名额归还和补票开销"
 	@echo "make go-lab  核心示例与并发测试    make go-bench  对比内存分配"
 	@echo 'make observe  启动隔离监控环境    make observe-down  停止实验'
@@ -197,9 +198,9 @@ run-soak:
 	@mkdir -p bin
 	@TEST_DATABASE_URL="$$DATABASE_URL" go test -v -count=1 -run '^TestSustainedCheckout$$' $(if $(PROFILING),-o bin/soak.test -cpuprofile="$(CURDIR)/bin/soak.cpu") ./integration-test
 
-# 独立临时监控栈，主机只绑定回环地址。凭证和二进制均不入库。
+# 独立监控栈，主机只绑定回环地址。凭证和二进制均不入库。
 .PHONY: observe observe-ai start-observe observe-down shop shop-assets shop-status shop-web-stop
-OBSERVE = docker compose --env-file .env --env-file .env.staff --env-file .env.mq --env-file .env.cache --env-file .env.monitor -f deployments/monitor/compose.yaml
+OBSERVE_ARGS = --env-file .env --env-file .env.staff --env-file .env.mq --env-file .env.cache --env-file .env.monitor -f deployments/monitor/compose.yaml
 .env.monitor:
 	@umask 077; set -eC; secret=$$(openssl rand -hex 32); echo "GRAFANA_PASSWORD=$$secret" > .env.monitor
 # 先构建前端，再启动容器。产物独立于 npm run dev，避免开发构建清空已运行商店的资源。
@@ -211,10 +212,20 @@ shop-assets:
 shop: shop-assets model-up .env.mq .env.cache .env.monitor
 	$(MAKE) start-observe LAB_AI=1 LAB_WEB=1
 	$(MAKE) shop-status
+.PHONY: shop-backup shop-verify shop-restore shop-restart-test
+shop-restart-test:
+	@GIN_MODE=release TEST_SHOP_RESTART=1 go test -race -count=1 -v -run '^TestShopPersistence$$' ./integration-test
+shop-backup:
+	@python3 scripts/shop_db.py backup
+shop-restore:
+	@python3 scripts/shop_db.py recover
+shop-verify:
+	@python3 scripts/shop_db.py verify
 shop-status:
+	@python3 scripts/shop_db.py status
 	@node web/shop-status.mjs
 shop-web-stop:
-	$(OBSERVE) $(SHOP_FILES) stop shopweb
+	docker compose $(OBSERVE_ARGS) $(SHOP_FILES) stop shopweb
 observe: init .env.mq .env.cache .env.monitor
 	$(MAKE) start-observe
 observe-ai: model-up .env.mq .env.cache .env.monitor
@@ -224,10 +235,10 @@ start-observe:
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/metrics-api ./cmd/app
 	# 文件挂载的路径不变，Compose 默认无法发现二进制被替换。内容变化时只更新相应服务。
 	@SHOP_API_BUILD="$$(cksum < bin/metrics-api)" SHOP_WEB_BUILD="$$(if [ -n "$(LAB_WEB)" ]; then cat bin/shop-web/*.mjs bin/shop-web/dist-local/index.html | cksum; fi)" \
-		$(OBSERVE) $(if $(LAB_WEB),$(SHOP_FILES),$(if $(LAB_AI),-f deployments/monitor/ai.yaml)) up -d --wait
+		python3 scripts/shop_db.py up $(OBSERVE_ARGS) $(if $(LAB_WEB),$(SHOP_FILES),$(if $(LAB_AI),-f deployments/monitor/ai.yaml))
 	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090   Jaeger http://127.0.0.1:16686'
 observe-down:
-	$(OBSERVE) $(SHOP_FILES) down
+	@python3 scripts/shop_db.py down $(OBSERVE_ARGS) $(SHOP_FILES)
 
 .PHONY: compare run-compare
 compare: compose-up

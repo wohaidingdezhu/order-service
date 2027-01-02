@@ -11,3 +11,7 @@ web/node_modules/
 web/dist/
 web/dist-local/
 web/test-results/
+
+# 本地数据库快照和恢复记录，不进入公开仓库
+.local/
+*.dump

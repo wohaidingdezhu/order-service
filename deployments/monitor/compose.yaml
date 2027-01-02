@@ -1,19 +1,22 @@
-# 独立监控实验。数据库和队列使用临时存储，不连接开发订单库。
+# 后台商店与开发订单库隔离。订单和检查点进独立卷，Redis、队列和追踪仍为实验数据。
 name: shiwu-monitor
 services:
   db:
+    restart: unless-stopped
     image: postgres:16
     environment:
       POSTGRES_USER: orders
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: orders
-    tmpfs: [/var/lib/postgresql/data]
+    # 外部卷由启动脚本创建并核验。更换容器时复用同一目录，自动升级前必须迁移旧内存库。
+    volumes: ["shop_pg:/var/lib/postgresql/data"]
     healthcheck:
-      test: [CMD, pg_isready, -U, orders]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, orders, -d, orders]
       interval: 2s
       timeout: 3s
       retries: 30
   cache:
+    restart: unless-stopped
     image: redis:7.4
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
@@ -24,6 +27,7 @@ services:
       timeout: 3s
       retries: 30
   rabbit:
+    restart: unless-stopped
     image: rabbitmq:4.2-management
     environment:
       RABBITMQ_DEFAULT_USER: orders
@@ -35,11 +39,13 @@ services:
       timeout: 6s
       retries: 30
   jaeger:
+    restart: unless-stopped
     image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports: ["127.0.0.1:16686:16686"]
   api:
     labels:
       shiwu.build: "${SHOP_API_BUILD:-local}"
+    restart: unless-stopped
     image: alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
     depends_on:
       jaeger: {condition: service_started}
@@ -70,6 +76,7 @@ services:
       timeout: 3s
       retries: 15
   prometheus:
+    restart: unless-stopped
     image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes:
       - ./prometheus.yaml:/etc/prometheus/prometheus.yml:ro
@@ -78,6 +85,7 @@ services:
     depends_on:
       api: {condition: service_healthy}
   grafana:
+    restart: unless-stopped
     image: grafana/grafana@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     ports: ["127.0.0.1:13000:3000"]
     environment:
@@ -92,3 +100,8 @@ services:
       - ./provisioning:/etc/grafana/provisioning:ro
       - ./dashboards:/var/lib/shiwu:ro
     depends_on: [prometheus]
+
+volumes:
+  shop_pg:
+    external: true
+    name: shiwu-shop-pg16

@@ -1,4 +1,4 @@
-# 仅 make observe-ai 使用。只读复用本机模型文件，临时商店的数据库与日常开发库保持隔离。
+# 仅 make observe-ai 使用。只读复用本机模型文件，后台商店的数据库与日常开发库保持隔离。
 services:
   api:
     environment:
@@ -6,6 +6,7 @@ services:
     depends_on:
       labmodel: {condition: service_healthy}
   labmodel:
+    restart: unless-stopped
     image: ollama/ollama:0.15.6
     environment:
       OLLAMA_NO_CLOUD: "1"

@@ -1,4 +1,4 @@
-// 这项实验会创建并取消一笔模拟订单。只连接 make observe 的临时商店，避免误用开发库。
+// 这项实验会创建并取消一笔模拟订单。只连接 make observe 的后台商店，避免误用开发库。
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";

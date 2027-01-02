@@ -256,6 +256,11 @@ try {
     await page.getByText("make shop", { exact: true }).waitFor();
     await fits();
     await startHelp.click();
+    const persistence = page.getByText("重启后怎样找回任务？", { exact: true });
+    await persistence.click();
+    await page.getByText("make shop-verify", { exact: true }).waitFor();
+    await fits();
+    await persistence.click();
     const replay = page.getByText("查看 Qwen 实测回放", { exact: true });
     await replay.click();
     const samples = JSON.parse(await readFile("src/agent-sample.json", "utf8"));

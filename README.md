@@ -2,13 +2,13 @@
 
 [打开商店](https://wohaidingdezhu.github.io/order-service/) · [学习地图](https://wohaidingdezhu.github.io/order-service/#learn) · [多商品源码导读](docs/checkout.md) · [技术路线](docs/roadmap.md)
 
-**本机后台商店**　在仓库根目录运行 `make shop`，打开[本机 Agent](http://127.0.0.1:5177/#agent)。前端、Go、Qwen 和监控由 Docker Compose 管理，关闭终端后仍可使用。运行 `make shop-status` 检查前端资源、接口、数据库和模型。首次启动需要 Go、Node.js、Docker Compose 和网络。临时订单只保存在本次实验数据库中。[启动、恢复和停止说明](docs/agent.md#后台运行与自检)。
+**本机后台商店**　在仓库根目录运行 `make shop`，打开[本机 Agent](http://127.0.0.1:5177/#agent)。前端、Go、Qwen 和监控由 Docker Compose 管理，关闭终端后仍可使用。运行 `make shop-status` 检查前端资源、接口、数据库和模型。首次启动需要 Go、Node.js、Python 3.9+、Docker Compose 和网络。订单和 Agent 检查点保存在独立 PostgreSQL 数据卷，重建容器后仍可恢复。[持久化、备份与恢复演练](docs/persistence.md)。[启动、恢复和停止说明](docs/agent.md#后台运行与自检)。
 
 **在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
 **Go 核心实训**　从[切片与拷贝](https://wohaidingdezhu.github.io/order-service/#go-core?topic=slice)复盘一次并发下单竞态。12 题涵盖值与引用、接口、并发、GMP、GC 和逃逸，配套[中文源码导读与验收练习](docs/go-core.md)。在本机执行 `make go-lab`，不依赖数据库。
 
-**请求追踪实验室**　在[交互时间轴](https://wohaidingdezhu.github.io/order-service/#traces)查看真实行锁等待、Agent 只读工具、首次审批与重复审批。运行 `make observe` 后用 `make trace-check` 在临时商店复现。自动推进时支持终止，终止事务提交后会取消同实例正在规划的请求。[OpenTelemetry 与 Jaeger 中文实训](docs/tracing.md)。
+**请求追踪实验室**　在[交互时间轴](https://wohaidingdezhu.github.io/order-service/#traces)查看真实行锁等待、Agent 只读工具、首次审批与重复审批。运行 `make observe` 后用 `make trace-check` 在后台商店复现。自动推进时支持终止，终止事务提交后会取消同实例正在规划的请求。[OpenTelemetry 与 Jaeger 中文实训](docs/tracing.md)。
 
 **订单性能诊断**　在[交互页面](https://wohaidingdezhu.github.io/order-service/#diagnostics)切换 P50、P95、P99，查看同一笔建单的准入和仓储耗时。体验 512 人排队时如何减少多余检查，模拟 Redis 熔断与恢复。用 `make observe` 启动独立 Prometheus 和 Grafana 实验，用 `make compare` 复核三轮数据。[监控、持续压测与排障教程](docs/monitoring.md)。
 
@@ -16,7 +16,7 @@
 
 **高并发实验室**　打开[热点隔离](https://wohaidingdezhu.github.io/order-service/#concurrency?case=pool)，观察 600 人抢杯子时能否单独买书。阅读[连接池排队与背压](docs/isolation.md)。在[交互页面](https://wohaidingdezhu.github.io/order-service/#concurrency)推演抢购、重复下单、Agent 推进与并发审批，对照 128 和 512 并发的[实测数据与练习](docs/concurrency.md)。
 
-**真实模型实训**　在[Agent 任务页](https://wohaidingdezhu.github.io/order-service/#agent)展开「查看 Qwen 实测回放」，逐步核对候选工具、耗时和 Token。运行 `make observe-ai` 启动独立临时商店，前端连接本机 Go 后即可观察实时调用。[实训与数据口径](docs/agent.md#如何确认这一步调用了模型)。
+**真实模型实训**　在[Agent 任务页](https://wohaidingdezhu.github.io/order-service/#agent)展开「查看 Qwen 实测回放」，逐步核对候选工具、耗时和 Token。运行 `make observe-ai` 启动独立后台商店，前端连接本机 Go 后即可观察实时调用。[实训与数据口径](docs/agent.md#如何确认这一步调用了模型)。
 
 **Agent 任务**　在[任务页](https://wohaidingdezhu.github.io/order-service/#agent)创建演示订单，勾选「模拟下次响应丢失」，观察页面找回检查点并暂停，手动继续后由买家决定是否批准。Pages 模拟流程。本机运行 `make dev-ai` 启用 Qwen 选择只读工具和 PostgreSQL 检查点，`make agent-test` 验证真实模型与审批。[中文实践与源码导读](docs/agent.md)。
 
@@ -128,12 +128,14 @@ Bob 应看到 404，Alice 能查到自己的订单。打开 [源码导读与社�
 | --- | --- |
 | make format | 格式化 Go 源码 |
 | make check | go vet、单元测试与竞态检测、编译、格式检查。未设置 TEST_DATABASE_URL 时跳过数据库用例 |
+| make shop-backup / shop-verify | 导出本机数据库并在隔离库验证恢复 |
+| make shop-restart-test | 在专属测试卷中两次替换 PostgreSQL 容器，验证订单和审批断点 |
 | make integration | 启动本机独立数据库并执行真实 PostgreSQL 集成测试，生成 coverage.out |
 | make integration-all | 联合运行 PostgreSQL、Redis 和 RabbitMQ 集成测试，统计 internal 和 migrations 的语句覆盖率 |
 | make cache-test | 真实 Redis 回源、慢读竞态、库存失效与故障回退测试 |
 | make dev-flash | 启动限量活动 API、缓存与活动消息消费者 |
 | make flash-test | 验证跨实例预占、异步建单、重投与补偿 |
-| make observe / observe-check / observe-down | 启动、检查、停止临时监控环境 |
+| make observe / observe-check / observe-down | 启动、检查、停止监控环境，保留后台商店数据卷 |
 | make go-lab / go-bench / go-trace | 运行 12 个 Go 示例、并发回归、内存基准与调度追踪 |
 | make queue-bench | 对比 1、64、512 人同商品队列的放行开销 |
 | make soak / profile / compare | 持续压测、采样 CPU、对比两种 SQL 发送方式 |
