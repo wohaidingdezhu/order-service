@@ -19,11 +19,20 @@ func runBody(c *gin.Context, dst any) bool {
 
 // 只有当前买家可以查看、推进或审批自己的任务，参数里没有身份或工具名。
 func registerRuns(group *gin.RouterGroup, s *agent.Service, fail func(*gin.Context, error)) {
-	runs := group.Group("/agent/runs", func(c *gin.Context) {
+	buyers := group.Group("/agent", func(c *gin.Context) {
 		if !c.MustGet("actor").(entity.Actor).Allows("list") {
 			fail(c, entity.ErrForbidden)
 		}
 	})
+	buyers.GET("/status", func(c *gin.Context) {
+		status, err := s.Inspect(c.Request.Context())
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, status)
+	})
+	runs := buyers.Group("/runs")
 	runs.GET("", func(c *gin.Context) {
 		rows, err := s.Store.Runs(c.Request.Context(), c.MustGet("actor").(entity.Actor).ID)
 		if err != nil {

@@ -4,20 +4,24 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 // 仅限本机演示。只代理约定路由，禁止浏览器跨站调用或指定任意上游主机。
-const config = Object.fromEntries(
-  (
-    (await readFile("../.env", "utf8")) +
-    "\n" +
-    (await readFile("../.env.staff", "utf8"))
-  )
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.split("=")),
-);
+// Compose 只注入四个演示身份。固定上游服务名，不允许浏览器指定转发目的地。
+const inLab = process.env.SHOP_COMPOSE_WEB === "1";
+const config = inLab
+  ? process.env
+  : Object.fromEntries(
+      (
+        (await readFile("../.env", "utf8")) +
+        "\n" +
+        (await readFile("../.env.staff", "utf8"))
+      )
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => line.split("=")),
+    );
 const host = "127.0.0.1:5177";
-if (!/^127\.0\.0\.1:\d+$/.test(config.HTTP_ADDR))
+if (!inLab && !/^127\.0\.0\.1:\d+$/.test(config.HTTP_ADDR))
   throw Error("HTTP_ADDR 需要绑定到 127.0.0.1");
-const base = "http://" + config.HTTP_ADDR;
+const base = inLab ? "http://api:18080" : "http://" + config.HTTP_ADDR;
 const sessions = new Map(
   ["alice", "bob", "merchant", "support"].map((user) => [
     user,
@@ -60,7 +64,9 @@ createServer(async (req, res) => {
     const access = sessions.get(user);
     const stream = pathname === "/v2/assistant/stream" && req.method === "POST";
     const agent =
-      (req.method === "GET" && /^\/v2\/agent\/runs\/[1-9]\d*$/.test(pathname)) ||
+      (req.method === "GET" && pathname === "/v2/agent/status") ||
+      (req.method === "GET" &&
+        /^\/v2\/agent\/runs\/[1-9]\d*$/.test(pathname)) ||
       pathname === "/v2/agent/runs" ||
       (req.method === "POST" &&
         /^\/v2\/agent\/runs\/\d+\/(step|approve|reject|stop)$/.test(pathname));
@@ -138,8 +144,12 @@ createServer(async (req, res) => {
     send(
       502,
       JSON.stringify({
-        message: "无法访问本地服务，请检查 make dev 是否正在运行",
+        message: inLab
+          ? "未连上 Go 服务，请用 make shop-status 检查"
+          : "无法访问本地服务，请检查 make dev 是否正在运行",
       }),
     );
   }
-}).listen(5177, "127.0.0.1", () => console.log("本地商店 http://" + host));
+}).listen(5177, inLab ? "0.0.0.0" : "127.0.0.1", () =>
+  console.log("本地商店 http://" + host),
+);

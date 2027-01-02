@@ -2,6 +2,8 @@
 
 [打开商店](https://wohaidingdezhu.github.io/order-service/) · [学习地图](https://wohaidingdezhu.github.io/order-service/#learn) · [多商品源码导读](docs/checkout.md) · [技术路线](docs/roadmap.md)
 
+**本机后台商店**　在仓库根目录运行 `make shop`，打开[本机 Agent](http://127.0.0.1:5177/#agent)。前端、Go、Qwen 和监控由 Docker Compose 管理，关闭终端后仍可使用。运行 `make shop-status` 检查前端资源、接口、数据库和模型。首次启动需要 Go、Node.js、Docker Compose 和网络。临时订单只保存在本次实验数据库中。[启动、恢复和停止说明](docs/agent.md#后台运行与自检)。
+
 **在线体验**　把 2 只咖啡杯和 1 本 Go 实战手册加入购物车，勾选满减券，合计 108.80 元。在“我的订单”模拟支付，转到[商户工作台](https://wohaidingdezhu.github.io/order-service/#merchant)发货。回到买家确认收货和申请退货，再由[客服工作台](https://wohaidingdezhu.github.io/order-service/#support)模拟退款。点击头像可切换演示身份。GitHub Pages 只运行前端，数据按浏览器保存，不上传订单。
 
 **Go 核心实训**　从[切片与拷贝](https://wohaidingdezhu.github.io/order-service/#go-core?topic=slice)复盘一次并发下单竞态。12 题涵盖值与引用、接口、并发、GMP、GC 和逃逸，配套[中文源码导读与验收练习](docs/go-core.md)。在本机执行 `make go-lab`，不依赖数据库。

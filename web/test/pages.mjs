@@ -248,6 +248,14 @@ try {
     await page.goto(base + "#agent");
     await page.getByText("创建咖啡杯演示订单", { exact: true }).click();
     // 回放必须独立于浏览器订单。切换三个样本不能推进刚创建的任务。
+    assert.equal(await page.locator(".agent-health").count(), 0);
+    const startHelp = page.getByText("如何在本机启动真实 Agent", {
+      exact: true,
+    });
+    await startHelp.click();
+    await page.getByText("make shop", { exact: true }).waitFor();
+    await fits();
+    await startHelp.click();
     const replay = page.getByText("查看 Qwen 实测回放", { exact: true });
     await replay.click();
     const samples = JSON.parse(await readFile("src/agent-sample.json", "utf8"));

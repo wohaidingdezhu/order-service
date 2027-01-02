@@ -41,6 +41,7 @@ type Attempt struct {
 
 // Service 内含互斥锁，开始使用后不能复制。各请求通过同一指针共享准入队列和在途表。
 type Service struct {
+	ModelReady func(context.Context) bool
 	Flash      *flash.Service
 	gate       admission
 	pending    inflight.Group[placement, entity.Checkout]

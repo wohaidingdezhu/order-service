@@ -2,6 +2,7 @@
 package v2
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,10 +16,13 @@ import (
 	"order-service/internal/usecase/checkout"
 )
 
-func Register(group *gin.RouterGroup, service *checkout.Service, tools assistant.Tools, fail func(*gin.Context, error)) {
+func Register(group *gin.RouterGroup, service *checkout.Service, tools assistant.Tools, ready func(context.Context) error, fail func(*gin.Context, error)) {
 	group.POST("/assistant/stream", stream(tools, fail))
 	registerFlash(group, service.Flash, fail)
-	registerRuns(group, &agent.Service{Store: service.Repository, Plan: service.Plan, OnPlan: service.OnPlan}, fail)
+	registerRuns(group, &agent.Service{
+		Store: service.Repository, Plan: service.Plan, OnPlan: service.OnPlan,
+		Ready: ready, ModelReady: service.ModelReady,
+	}, fail)
 	group.POST("/orders", func(c *gin.Context) {
 		var b entity.Basket
 		keys := c.Request.Header.Values("Idempotency-Key")

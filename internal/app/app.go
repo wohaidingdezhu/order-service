@@ -146,8 +146,10 @@ func Run(ctx context.Context, args []string) error {
 	}
 	if os.Getenv("SHOP_LOCAL_MODEL") == "1" {
 		shopService.Plan = ollama.Plan
+		shopService.ModelReady = ollama.Ready
 	} else if os.Getenv("SHOP_LOCAL_MODEL") == "lab" {
 		shopService.Plan = ollama.LabPlan
+		shopService.ModelReady = ollama.LabReady
 	}
 	// 监控默认关闭。Compose 只在其内部网络中开放指标端口。
 	var middleware []gin.HandlerFunc

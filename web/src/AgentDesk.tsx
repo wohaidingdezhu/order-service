@@ -7,6 +7,7 @@ import {
   UsageSummary,
   type Measurement,
 } from "./AgentUsage";
+import { AgentStatus } from "./AgentStatus";
 import { meta } from "./catalog.mjs";
 declare const __LOCAL__: boolean;
 const client = __LOCAL__ ? api : demo;
@@ -243,9 +244,7 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
       </div>
       <div className="run-title">
         <div>
-          <small>
-            {__LOCAL__ ? "本机服务 · PostgreSQL" : "浏览器模拟 · 仅本机保存"}
-          </small>
+          <small>{__LOCAL__ ? "本机商店" : "浏览器模拟 · 仅本机保存"}</small>
           <h1>Agent 任务</h1>
         </div>
         <button
@@ -260,7 +259,27 @@ export function AgentDesk({ user, params }: { user: string; params: string }) {
         选择待支付或已完成的订单。Agent
         会核对订单、商品和规则，等你批准后才能取消订单或申请退货。
       </p>
-      {!__LOCAL__ && <ModelReplay tools={tools} />}
+      {__LOCAL__ ? (
+        <AgentStatus user={user} />
+      ) : (
+        <>
+          <ModelReplay tools={tools} />
+          <details className="agent-start">
+            <summary>如何在本机启动真实 Agent</summary>
+            <p>
+              准备 Go、Docker Compose 和 Node.js，在订单项目根目录运行{" "}
+              <code>make shop</code>。首次启动会下载模型。
+            </p>
+            <p>
+              打开 <code>http://127.0.0.1:5177/#agent</code>，先检查
+              Go、数据库和 Qwen。提交演示订单后，点「交给 Agent 分析」。
+            </p>
+            <p>
+              关闭终端后服务继续运行。临时数据库在停止监控栈时会清空。此公开页面只运行浏览器模拟。
+            </p>
+          </details>
+        </>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="run-grid">
         <aside>

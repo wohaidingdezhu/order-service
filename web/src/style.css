@@ -2250,3 +2250,52 @@ pre {
     gap: 6px 12px;
   }
 }
+
+.agent-health,
+.agent-start {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.health-line,
+.health-line [role="status"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.health-line {
+  justify-content: space-between;
+}
+.health-line span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.health-line span::before {
+  content: "";
+  background: #258164;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.health-line span[data-warn="true"]::before {
+  background: #c97d15;
+}
+.health-line button,
+.agent-start summary {
+  color: var(--green);
+  font-weight: 650;
+  cursor: pointer;
+}
+.agent-desk .agent-health p,
+.agent-desk .agent-start p {
+  font-size: 13px;
+  margin: 8px 0 0;
+  color: #475e56;
+  line-height: 1.65;
+}

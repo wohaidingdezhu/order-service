@@ -1,0 +1,30 @@
+# 只在 make shop 中启用。挂载编译产物和代理代码，容器不需要源码、数据库密码和 .env。
+services:
+  shopweb:
+    labels:
+      shiwu.build: "${SHOP_WEB_BUILD:-local}"
+    image: node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    working_dir: /srv/shop
+    command: ["node", "serve.mjs"]
+    user: node
+    read_only: true
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:5177:5177"]
+    volumes: ["../../bin/shop-web:/srv/shop:ro"]
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      SHOP_COMPOSE_WEB: "1"
+      ALICE_TOKEN: ${ALICE_TOKEN:?}
+      BOB_TOKEN: ${BOB_TOKEN:?}
+      MERCHANT_TOKEN: ${MERCHANT_TOKEN:?}
+      SUPPORT_TOKEN: ${SUPPORT_TOKEN:?}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5177/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      start_period: 3s
+      timeout: 3s
+      retries: 3

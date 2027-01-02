@@ -14,7 +14,7 @@ import (
 	"order-service/internal/entity"
 )
 
-const endpoint = "http://127.0.0.1:11459/api/chat"
+const endpoint = localBase + "/api/chat"
 
 var client = &http.Client{
 	Timeout:       12 * time.Second,
@@ -45,7 +45,7 @@ func Plan(ctx context.Context, status string, completed, allowed []string) (enti
 
 // LabPlan 仅用于隔离监控栈。地址属于内部 Compose 网络，不接受调用者传入的 URL。
 func LabPlan(ctx context.Context, status string, completed, allowed []string) (entity.ToolChoice, error) {
-	return plan(ctx, "http://labmodel:11434/api/chat", status, completed, allowed)
+	return plan(ctx, labBase+"/api/chat", status, completed, allowed)
 }
 
 func plan(ctx context.Context, url, status string, completed, allowed []string) (entity.ToolChoice, error) {
@@ -63,7 +63,7 @@ func plan(ctx context.Context, url, status string, completed, allowed []string) 
 // choose 用结构化输出约束候选值，响应再由 Go 校验一次。
 func choose(ctx context.Context, url, prompt string, input []byte, titles []string) (int, *entity.TokenUsage, error) {
 	body, err := json.Marshal(map[string]any{
-		"model": "qwen2.5:0.5b", "stream": false,
+		"model": chatModel, "stream": false,
 		"messages": []map[string]string{
 			{"role": "system", "content": prompt},
 			{"role": "user", "content": string(input)},

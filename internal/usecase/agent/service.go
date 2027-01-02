@@ -41,12 +41,15 @@ type commandKey struct {
 }
 
 type Service struct {
-	steps     sync.Map
-	decisions inflight.Group[commandKey, entity.Run]
-	planning  atomic.Bool
-	Store     Store
-	Plan      Planner
-	OnPlan    func(PlanSample)
+	Ready      func(context.Context) error
+	ModelReady func(context.Context) bool
+	probes     inflight.Group[struct{}, Status]
+	steps      sync.Map
+	decisions  inflight.Group[commandKey, entity.Run]
+	planning   atomic.Bool
+	Store      Store
+	Plan       Planner
+	OnPlan     func(PlanSample)
 }
 
 func (s *Service) Advance(ctx context.Context, actor entity.Actor, id int64, cmd string, version int) (entity.Run, error) {

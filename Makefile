@@ -13,6 +13,7 @@ export DATABASE_URL
 
 .PHONY: help init compose-up compose-down dev demo-db migrate-up run demo deps format vet test build integration check coverage stress
 help:
+	@echo 'make shop  后台启动 React、Go、Qwen 与监控    make shop-status  检查本机服务'
 	@echo 'make observe-ai  临时商店接入本机 Qwen、Prometheus、Grafana 和 Jaeger'
 	@echo 'make trace-check  在 make observe 启动的临时商店演练行锁和审批重放'
 	@echo "make queue-bench  测量不同队列长度下的名额归还和补票开销"
@@ -197,10 +198,23 @@ run-soak:
 	@TEST_DATABASE_URL="$$DATABASE_URL" go test -v -count=1 -run '^TestSustainedCheckout$$' $(if $(PROFILING),-o bin/soak.test -cpuprofile="$(CURDIR)/bin/soak.cpu") ./integration-test
 
 # 独立临时监控栈，主机只绑定回环地址。凭证和二进制均不入库。
-.PHONY: observe observe-ai start-observe observe-down
+.PHONY: observe observe-ai start-observe observe-down shop shop-assets shop-status shop-web-stop
 OBSERVE = docker compose --env-file .env --env-file .env.staff --env-file .env.mq --env-file .env.cache --env-file .env.monitor -f deployments/monitor/compose.yaml
 .env.monitor:
 	@umask 077; set -eC; secret=$$(openssl rand -hex 32); echo "GRAFANA_PASSWORD=$$secret" > .env.monitor
+# 先构建前端，再启动容器。产物独立于 npm run dev，避免开发构建清空已运行商店的资源。
+SHOP_FILES = -f deployments/monitor/ai.yaml -f deployments/monitor/web.yaml
+shop-assets:
+	@test -d web/node_modules/esbuild || (cd web && npm ci)
+	cd web && node build.mjs --shop
+	cp web/serve.mjs web/session.mjs bin/shop-web/
+shop: shop-assets model-up .env.mq .env.cache .env.monitor
+	$(MAKE) start-observe LAB_AI=1 LAB_WEB=1
+	$(MAKE) shop-status
+shop-status:
+	@node web/shop-status.mjs
+shop-web-stop:
+	$(OBSERVE) $(SHOP_FILES) stop shopweb
 observe: init .env.mq .env.cache .env.monitor
 	$(MAKE) start-observe
 observe-ai: model-up .env.mq .env.cache .env.monitor
@@ -208,10 +222,12 @@ observe-ai: model-up .env.mq .env.cache .env.monitor
 start-observe:
 	@case "$$HTTP_ADDR" in 127.0.0.1:*) ;; *) echo "HTTP_ADDR 必须绑定本机"; exit 1;; esac
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/metrics-api ./cmd/app
-	$(OBSERVE) $(if $(LAB_AI),-f deployments/monitor/ai.yaml) up -d --wait
+	# 文件挂载的路径不变，Compose 默认无法发现二进制被替换。内容变化时只更新相应服务。
+	@SHOP_API_BUILD="$$(cksum < bin/metrics-api)" SHOP_WEB_BUILD="$$(if [ -n "$(LAB_WEB)" ]; then cat bin/shop-web/*.mjs bin/shop-web/dist-local/index.html | cksum; fi)" \
+		$(OBSERVE) $(if $(LAB_WEB),$(SHOP_FILES),$(if $(LAB_AI),-f deployments/monitor/ai.yaml)) up -d --wait
 	@echo 'Grafana http://127.0.0.1:13000/d/shiwu-orders   Prometheus http://127.0.0.1:19090   Jaeger http://127.0.0.1:16686'
 observe-down:
-	$(OBSERVE) -f deployments/monitor/ai.yaml down
+	$(OBSERVE) $(SHOP_FILES) down
 
 .PHONY: compare run-compare
 compare: compose-up

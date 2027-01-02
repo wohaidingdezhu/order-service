@@ -33,17 +33,29 @@ assert.match(
   /^HTTP_ADDR=127\.0\.0\.1:18080$/m,
 );
 
-const server = spawn(process.execPath, ["serve.mjs"], {
-  stdio: ["ignore", "pipe", "inherit"],
-});
+// 使用后台商店时必须确认 5177 确实属于隔离栈，避免对其他代理下单。
+const shop = process.argv.includes("--shop");
+if (shop)
+  assert.equal(
+    execFileSync("docker", ["port", "shiwu-monitor-shopweb-1", "5177/tcp"], {
+      encoding: "utf8",
+    }).trim(),
+    "127.0.0.1:5177",
+  );
+const server = shop
+  ? null
+  : spawn(process.execPath, ["serve.mjs"], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
 let browser;
 try {
-  await Promise.race([
-    once(server.stdout, "data"),
-    once(server, "exit").then(() => {
-      throw Error("本机代理启动失败，请检查 5177 端口");
-    }),
-  ]);
+  if (server)
+    await Promise.race([
+      once(server.stdout, "data"),
+      once(server, "exit").then(() => {
+        throw Error("本机代理启动失败，请检查 5177 端口");
+      }),
+    ]);
   browser = await chromium.launch(
     process.env.CHROME_PATH
       ? { executablePath: process.env.CHROME_PATH }
@@ -63,6 +75,10 @@ try {
   const order = await (await placed).json();
   assert(Number.isSafeInteger(order.id) && order.id > 0);
   await page.locator(`a[href="#agent?order=${order.id}"]`).click();
+  await page.getByText("数据库就绪", { exact: true }).waitFor();
+  if (model) await page.getByText("已检测到 Qwen", { exact: true }).waitFor();
+  await click("重新检查");
+  await page.locator(".agent-health button:enabled").waitFor();
   const created = page.waitForResponse(
     (r) =>
       r.url().endsWith("/v2/agent/runs") && r.request().method() === "POST",
@@ -195,5 +211,5 @@ try {
   console.log("丢包恢复通过，批准一次，最终核对只读数据库", stats);
 } finally {
   await browser?.close();
-  server.kill();
+  server?.kill();
 }
